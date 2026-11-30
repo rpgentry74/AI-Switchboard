@@ -1,0 +1,864 @@
+#!/usr/bin/env python3
+"""Local web page for the relay.  Run:  python3 relay_server.py
+Then open http://127.0.0.1:8765 in your normal browser.
+
+Only accepts connections from this computer. Starts relay_test.py as a
+separate process for each run; the relay does all the browser work.
+Standard library only.
+"""
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import relay_test as engine
+
+
+BASE_DIR = Path(__file__).resolve().parent
+UI_FILE = BASE_DIR / "relay_ui.html"
+LAST_FILE = BASE_DIR / "relay_last.json"
+PID_FILE = BASE_DIR / "relay_server.pid"
+PROFILE_DIR = os.environ.get(
+    "SWITCHBOARD_CHROME_PROFILE",
+    str(BASE_DIR / "browser_profiles" / "chrome"),
+)
+COMMANDS = {"resume", "end", "resend", "was_sent", "retry_read", "skip", "show_tab",
+            "check_again", "start_anyway"}
+PRESETS_DIR = BASE_DIR / "presets"
+
+lock = threading.Lock()
+active = {"proc": None, "dir": None}
+
+
+# ----- helpers ---------------------------------------------------------
+
+def read_json(path, default=None):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def read_live_rounds(run_dir):
+    if not run_dir:
+        return None
+    p = run_dir / "rounds"
+    if not p.exists():
+        return None
+    try:
+        n = int(p.read_text(encoding="utf-8").strip())
+        return n if n >= 1 else None
+    except (OSError, ValueError):
+        return None
+
+
+def safe_name(name):
+    name = Path(name or "file.txt").name
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "file.txt"
+    return name[:80]
+
+
+def run_dir_for(run_id):
+    if not run_id or not re.fullmatch(r"[A-Za-z0-9_.-]+", run_id):
+        return None
+    path = engine.RUNS_DIR / run_id
+    return path if path.is_dir() else None
+
+
+def _write_status(run_dir, status):
+    tmp = run_dir / "status.json.tmp"
+    tmp.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(run_dir / "status.json")
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except Exception:
+        return False
+
+
+def _proc_state(pid):
+    try:
+        raw = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
+        rparen = raw.rfind(")")
+        if rparen >= 0 and len(raw) > rparen + 2:
+            return raw[rparen + 2]
+    except Exception:
+        pass
+    return None
+
+
+def _proc_cmdline(pid):
+    try:
+        raw = Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+        if not raw:
+            return []
+        return [part for part in raw.decode("utf-8", errors="replace").split("\x00") if part]
+    except Exception:
+        return None
+
+
+def is_relay_pid(pid):
+    if not pid or not pid_alive(pid):
+        return False
+    if _proc_state(pid) == "Z":
+        return False
+    cmd = _proc_cmdline(pid)
+    if cmd is not None:
+        return "relay_test.py" in " ".join(cmd)
+    return True
+
+
+def _iter_proc_cmdlines():
+    proc_root = Path("/proc")
+    if not proc_root.is_dir():
+        return
+    me = os.getpid()
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        p = int(entry.name)
+        if p == me or _proc_state(p) == "Z":
+            continue
+        cmd = _proc_cmdline(p)
+        if cmd:
+            yield p, cmd
+
+
+def list_relay_pids():
+    pids = []
+    for p, cmd in _iter_proc_cmdlines():
+        if "relay_test.py" in " ".join(cmd):
+            pids.append(p)
+    return sorted(pids)
+
+
+def _is_shell_cmd(cmd):
+    exe = Path(cmd[0]).name.lower() if cmd else ""
+    return exe in {"sh", "bash", "zsh", "dash", "grep", "rg", "pkill", "pgrep", "ps"}
+
+
+def list_profile_chrome_pids(include_connect=True):
+    pids = []
+    needle = PROFILE_DIR
+    for p, cmd in _iter_proc_cmdlines():
+        joined = " ".join(cmd)
+        if needle not in joined:
+            continue
+        if "relay_server.py" in joined or "relay_test.py" in joined or _is_shell_cmd(cmd):
+            continue
+        if not include_connect and "--remote-debugging-port=9222" in joined:
+            continue
+        pids.append(p)
+    return sorted(pids)
+
+
+def has_connect_chrome():
+    needle = PROFILE_DIR
+    for _, cmd in _iter_proc_cmdlines():
+        joined = " ".join(cmd)
+        if needle in joined and "--remote-debugging-port=9222" in joined and not _is_shell_cmd(cmd):
+            return True
+    return False
+
+
+def terminate_pids(pids, timeout=6.0):
+    alive = [int(p) for p in pids if pid_alive(p) and _proc_state(p) != "Z"]
+    if not alive:
+        return 0
+    for p in alive:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        alive = [p for p in alive if pid_alive(p) and _proc_state(p) != "Z"]
+        if not alive:
+            return len(pids)
+        time.sleep(0.15)
+    for p in alive:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except OSError:
+            pass
+    kill_deadline = time.monotonic() + 2.0
+    while time.monotonic() < kill_deadline:
+        alive = [p for p in alive if pid_alive(p) and _proc_state(p) != "Z"]
+        if not alive:
+            break
+        time.sleep(0.1)
+    return len(pids)
+
+
+def active_status():
+    return read_json(active["dir"] / "status.json", {}) if active["dir"] else {}
+
+
+def process_alive():
+    status = active_status()
+    if status.get("state") in engine.TERMINAL | {"closed"}:
+        return False
+    proc = active["proc"]
+    if proc is not None:
+        return proc.poll() is None
+    # Server restarted: verify the recorded pid is really a live relay_test.py.
+    if active["dir"]:
+        return bool(status.get("pid")) and is_relay_pid(status["pid"])
+    return False
+
+
+def find_running_run():
+    """After a server restart, find a run that is still going."""
+    if not engine.RUNS_DIR.exists():
+        return None
+    for d in sorted(engine.RUNS_DIR.iterdir(), reverse=True):
+        if not d.is_dir():
+            continue
+        status = read_json(d / "status.json", {})
+        if status.get("state") in engine.TERMINAL | {"closed"}:
+            continue
+        if status.get("pid") and is_relay_pid(status["pid"]):
+            return d
+    return None
+
+
+def find_finished_browser_runs():
+    """Find terminal runs whose dedicated Chrome window is still open under a live relay_test.py."""
+    found = []
+    if not engine.RUNS_DIR.exists():
+        return found
+    for d in sorted(engine.RUNS_DIR.iterdir(), reverse=True):
+        if not d.is_dir():
+            continue
+        status = read_json(d / "status.json", {})
+        if status.get("state") not in engine.TERMINAL or not status.get("browser_open"):
+            continue
+        pid = status.get("pid")
+        if pid and is_relay_pid(pid):
+            found.append((d, status))
+    return found
+
+
+def reconcile_stale_runs():
+    """Clear stale running/browser_open flags in status.json when the PID is dead."""
+    if not engine.RUNS_DIR.exists():
+        return
+    live_proc = active["proc"] if (active["proc"] is not None and active["proc"].poll() is None) else None
+    for d in engine.RUNS_DIR.iterdir():
+        if not d.is_dir():
+            continue
+        if live_proc is not None and d == active["dir"]:
+            continue
+        status = read_json(d / "status.json")
+        if not isinstance(status, dict) or not status:
+            continue
+        pid = status.get("pid")
+        if pid and is_relay_pid(pid):
+            continue
+        state_val = status.get("state")
+        if state_val not in engine.TERMINAL | {"closed"}:
+            updated = dict(status)
+            updated.update({
+                "state": "stopped",
+                "termination": "user_stopped",
+                "browser_open": False,
+                "updated": engine.now(),
+                "detail": "Previous process ended unexpectedly (cleaned up)",
+                "closing_note": "[SESSION CLOSED: Stopped by user — Previous process ended unexpectedly]",
+            })
+            _write_status(d, updated)
+        elif status.get("browser_open"):
+            updated = dict(status)
+            updated["browser_open"] = False
+            updated["updated"] = engine.now()
+            _write_status(d, updated)
+
+
+def close_finished_proc(proc, timeout=8):
+    """Release a finished run waiting at 'Press Enter to close the browser...'."""
+    try:
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.write("\n")
+            proc.stdin.flush()
+            proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=min(5, timeout))
+        return None
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.terminate()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=timeout)
+        return None
+    except subprocess.TimeoutExpired:
+        return "The previous run finished, but its browser is still closing. Use 'Clean up instances' or close Chrome and try again."
+
+
+def close_orphaned_finished_browsers():
+    """Close finished relay_test.py processes waiting to close Chrome after a server restart."""
+    runs = find_finished_browser_runs()
+    if not runs:
+        return 0
+    pids = [int(st["pid"]) for _, st in runs if st.get("pid")]
+    terminate_pids(pids, timeout=6.0)
+    closed = 0
+    for d, st in runs:
+        if not is_relay_pid(st.get("pid")):
+            updated = dict(st)
+            updated["browser_open"] = False
+            updated["updated"] = engine.now()
+            _write_status(d, updated)
+            closed += 1
+    return closed
+
+
+def prepare_files(settings, files, folder):
+    """Write included files into folder/inputs and point settings at them."""
+    paths = []
+    if files:
+        inputs = folder / "inputs"
+        inputs.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            name = safe_name(f.get("name"))
+            (inputs / name).write_text(f.get("text", ""), encoding="utf-8")
+            paths.append(f"inputs/{name}")
+    settings["include_files"] = paths
+    return settings
+
+
+def list_runs():
+    runs = []
+    if engine.RUNS_DIR.exists():
+        for d in sorted(engine.RUNS_DIR.iterdir(), reverse=True):
+            if not d.is_dir():
+                continue
+            s = read_json(d / "settings.json", {})
+            status = read_json(d / "status.json", {})
+            try:
+                labels = [engine.label(engine.normalize(s), i)
+                          for i in range(len(s.get("positions", [])))]
+            except Exception:
+                labels = []
+            first = last = None
+            events_file = d / "events.jsonl"
+            if events_file.exists():
+                lines = events_file.read_text(encoding="utf-8").splitlines()
+                try:
+                    first = json.loads(lines[0])["t"] if lines else None
+                    last = json.loads(lines[-1])["t"] if lines else None
+                except Exception:
+                    pass
+            try:
+                minutes = round((datetime.fromisoformat(last)
+                                 - datetime.fromisoformat(first)).total_seconds() / 60)
+            except Exception:
+                minutes = None
+            runs.append({
+                "id": d.name,
+                "minutes": minutes,
+                "name": s.get("name", ""),
+                "state": status.get("state", "unknown"),
+                "termination": status.get("termination"),
+                "rounds": read_live_rounds(d) or status.get("rounds_total") or (engine.normalize(s)["rounds_total"] if s else None),
+                "old_numbering": bool(s) and "rounds_total" not in s,
+                "labels": labels,
+                "test": s.get("test_mode", False),
+            })
+    return runs
+
+
+# ----- actions ---------------------------------------------------------
+
+def start(body):
+    with lock:
+        reconcile_stale_runs()
+        if process_alive():
+            return 409, {
+                "error": "Another relay instance is still open (running, paused, or waiting). "
+                         "End it on the Run tab or clean up background instances first.",
+                "can_cleanup": True,
+            }
+
+        settings = engine.normalize(body.get("settings", {}))
+        files = body.get("files", [])
+        settings["include_files"] = [f"inputs/{safe_name(f.get('name'))}" for f in files]
+
+        # Validate with files present so the prompt-or-files check works.
+        problems = engine.validate(settings)
+        if problems:
+            return 400, {"error": "Settings problems", "problems": problems}
+
+        proc = active["proc"]
+        if proc is not None and proc.poll() is None:
+            err = close_finished_proc(proc)
+            if err:
+                return 409, {"error": err, "can_cleanup": True}
+            active["proc"] = None
+
+        close_orphaned_finished_browsers()
+
+        if list_relay_pids():
+            return 409, {
+                "error": "Another relay instance is still running in the background. "
+                         "Clean up background instances before starting.",
+                "can_cleanup": True,
+            }
+
+        if not settings["test_mode"] and settings["browser"]["browser"] == "launch" and list_profile_chrome_pids(include_connect=True):
+            return 409, {
+                "error": "A dedicated Chrome window is already open on browser_profiles/chrome. "
+                         "Close it (or click 'Clean up instances') before starting in Launch mode.",
+                "can_cleanup": True,
+            }
+
+        run_dir = engine.new_run_dir(settings.get("name", ""))
+        prepare_files(settings, files, run_dir)
+        (run_dir / "settings.json").write_text(
+            json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+        LAST_FILE.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+
+        with open(run_dir / "log.txt", "w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [sys.executable, "-u", str(BASE_DIR / "relay_test.py"),
+                 "--run", str(run_dir)],
+                cwd=BASE_DIR, stdin=subprocess.PIPE,
+                stdout=log, stderr=subprocess.STDOUT, text=True,
+                start_new_session=True,  # Ctrl+C on the server won't kill a run
+            )
+        active["proc"], active["dir"] = proc, run_dir
+        return 200, {"run": run_dir.name}
+
+
+def preview(body):
+    settings = engine.normalize(body.get("settings", {}))
+    with tempfile.TemporaryDirectory() as tmp:
+        prepare_files(settings, body.get("files", []), Path(tmp))
+        problems = engine.validate(settings)
+        result = engine.preview(settings, Path(tmp), engine.history_stats())
+    result["problems"] = problems
+    return 200, result
+
+
+def control_file(name, create=True):
+    if not active["dir"]:
+        return 400, {"error": "No active run."}
+    path = active["dir"] / name
+    if create:
+        path.touch()
+    else:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+    return 200, {"ok": True}
+
+
+def command(body):
+    if not active["dir"] or not process_alive():
+        return 400, {"error": "No run is going."}
+    cmd = body.get("cmd")
+    if cmd not in COMMANDS:
+        return 400, {"error": f"Unknown command: {cmd}"}
+    data = {"cmd": cmd}
+    if "message" in body and body["message"] is not None:
+        data["message"] = str(body["message"])
+    if body.get("timeout") is not None:
+        try:
+            data["timeout"] = max(30, int(body["timeout"]))
+        except (TypeError, ValueError):
+            return 400, {"error": "Timeout must be a number of seconds."}
+        data["persist"] = bool(body.get("persist"))
+    if isinstance(body.get("timeouts"), list):
+        try:
+            data["timeouts"] = [max(30, int(t)) for t in body["timeouts"]]
+        except (TypeError, ValueError):
+            return 400, {"error": "Timeouts must be numbers of seconds."}
+    if isinstance(body.get("notes"), list):
+        data["notes"] = [str(n) for n in body["notes"]]
+    tmp = active["dir"] / "control.json.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(active["dir"] / "control.json")
+    return 200, {"ok": True}
+
+
+def set_rounds(body):
+    with lock:
+        if not active["dir"] or not process_alive():
+            return 400, {"error": "No run is going."}
+        d = active["dir"]
+        status = read_json(d / "status.json", {})
+        settings = read_json(d / "settings.json", {})
+        current_total = (
+            read_live_rounds(d)
+            or status.get("rounds_total")
+            or (engine.normalize(settings)["rounds_total"] if settings else 1)
+        )
+        min_rounds = max(1, int(status.get("round") or 1))
+
+        if body.get("delta") is not None:
+            try:
+                target = current_total + int(body["delta"])
+            except (TypeError, ValueError):
+                return 400, {"error": "Delta must be a whole number."}
+        elif body.get("rounds_total") is not None:
+            try:
+                target = int(body["rounds_total"])
+            except (TypeError, ValueError):
+                return 400, {"error": "Rounds must be a whole number."}
+        else:
+            return 400, {"error": "Provide rounds_total or delta."}
+
+        if target < min_rounds:
+            return 400, {
+                "error": f"Already on round {min_rounds}. "
+                         f"Set rounds to at least {min_rounds} "
+                         "(or use Stop at next handoff)."
+            }
+
+        tmp = d / "rounds.tmp"
+        tmp.write_text(f"{target}\n", encoding="utf-8")
+        tmp.replace(d / "rounds")
+        return 200, {"ok": True, "rounds_total": target}
+
+
+def close_browser():
+    proc = active["proc"]
+    if proc is not None and proc.poll() is None:
+        try:
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.write("\n")
+                proc.stdin.flush()
+                proc.stdin.close()
+        except Exception as e:
+            if proc.poll() is not None:
+                return 200, {"ok": True}
+            return 500, {"error": str(e)}
+        return 200, {"ok": True}
+    if close_orphaned_finished_browsers() > 0:
+        return 200, {"ok": True}
+    return 400, {"error": "The relay isn't waiting to close."}
+
+
+def cleanup(body=None):
+    with lock:
+        closed_relays = 0
+        proc = active["proc"]
+        if proc is not None and proc.poll() is None:
+            try:
+                if active_status().get("state") in engine.TERMINAL and proc.stdin and not proc.stdin.closed:
+                    proc.stdin.write("\n")
+                    proc.stdin.flush()
+                    proc.stdin.close()
+                    proc.wait(timeout=3)
+                    closed_relays += 1
+            except Exception:
+                pass
+            if proc.poll() is None:
+                terminate_pids([proc.pid], timeout=5.0)
+                closed_relays += 1
+        active["proc"] = None
+
+        relay_pids = list_relay_pids()
+        closed_relays += terminate_pids(relay_pids, timeout=5.0)
+
+        include_connect = bool((body or {}).get("include_connect_chrome", True))
+        chrome_pids = list_profile_chrome_pids(include_connect=include_connect)
+        closed_chrome = terminate_pids(chrome_pids, timeout=5.0)
+
+        reconcile_stale_runs()
+        return 200, {
+            "ok": True,
+            "closed_relays": closed_relays,
+            "closed_chrome": closed_chrome,
+        }
+
+
+def state():
+    d = active["dir"]
+    if d is not None:
+        raw_st = read_json(d / "status.json", {})
+        if raw_st and (raw_st.get("state") not in engine.TERMINAL | {"closed"} or raw_st.get("browser_open")):
+            if not (active["proc"] is not None and active["proc"].poll() is None):
+                pid = raw_st.get("pid")
+                if not pid or not is_relay_pid(pid):
+                    reconcile_stale_runs()
+    status = read_json(d / "status.json", {}) if d else {}
+    live_rounds = read_live_rounds(d) if d else None
+    if live_rounds is not None:
+        status["rounds_total"] = live_rounds
+    can_close = bool((active["proc"] and active["proc"].poll() is None) or find_finished_browser_runs())
+    return 200, {
+        "run": d.name if d else None,
+        "alive": process_alive(),
+        "can_close": can_close,
+        "instances": {
+            "relays": len(list_relay_pids()),
+            "chrome": len(list_profile_chrome_pids(include_connect=True)),
+            "connect_chrome": has_connect_chrome(),
+        },
+        "status": status,
+        "server_time": engine.now(),
+        "last": read_json(LAST_FILE, None),
+        "fill_ins": engine.FILL_INS,
+    }
+
+
+def run_detail(run_id):
+    d = run_dir_for(run_id)
+    if not d:
+        return 404, {"error": "No such run."}
+    events = []
+    events_file = d / "events.jsonl"
+    if events_file.exists():
+        for line in events_file.read_text(encoding="utf-8").splitlines():
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    code = sorted(p.name for p in (d / "code").glob("*")) if (d / "code").exists() else []
+    inputs = []
+    if (d / "inputs").exists():
+        for p in sorted((d / "inputs").glob("*")):
+            inputs.append({"name": p.name,
+                           "text": p.read_text(encoding="utf-8", errors="replace")})
+    status = read_json(d / "status.json", {})
+    live_rounds = read_live_rounds(d)
+    if live_rounds is not None:
+        status["rounds_total"] = live_rounds
+    return 200, {
+        "id": d.name,
+        "settings": read_json(d / "settings.json", {}),
+        "status": status,
+        "events": events,
+        "code": code,
+        "inputs": inputs,
+    }
+
+
+def log_text(run_id, offset):
+    d = run_dir_for(run_id)
+    if not d or not (d / "log.txt").exists():
+        return 200, {"text": "", "offset": 0}
+    data = (d / "log.txt").read_bytes()
+    offset = max(0, min(offset, len(data)))
+    return 200, {"text": data[offset:].decode("utf-8", errors="replace"),
+                 "offset": len(data)}
+
+
+def transcript_text(run_id):
+    d = run_dir_for(run_id)
+    if not d or not (d / "transcript.md").exists():
+        return 200, {"text": "", "size": 0}
+    text = (d / "transcript.md").read_text(encoding="utf-8", errors="replace")
+    return 200, {"text": text, "size": len(text)}
+
+
+def stats():
+    summary = engine.summarize_stats(engine.history_stats())
+    suggestions = {}
+    for site in engine.FIXED_TIMEOUTS:
+        secs, source = engine.suggest_timeout(site, summary)
+        suggestions[site] = {"seconds": secs, "source": source}
+    return 200, {"sites": summary, "suggestions": suggestions,
+                 "browser_defaults": engine.BROWSER_DEFAULTS}
+
+
+# ----- presets: named, saved settings -----------------------------------
+
+def preset_path(name):
+    s = engine.slug(name)
+    return PRESETS_DIR / f"{s}.json" if s else None
+
+
+def list_presets():
+    items = []
+    if PRESETS_DIR.exists():
+        for f in sorted(PRESETS_DIR.glob("*.json")):
+            data = read_json(f, {})
+            items.append({"id": f.stem, "name": data.get("name", f.stem)})
+    return 200, {"presets": items}
+
+
+def load_preset(pid):
+    if not pid or not re.fullmatch(r"[a-z0-9-]+", pid):
+        return 404, {"error": "No such preset."}
+    data = read_json(PRESETS_DIR / f"{pid}.json")
+    if not data:
+        return 404, {"error": "No such preset."}
+    return 200, data
+
+
+def save_preset(body):
+    name = (body.get("name") or "").strip()
+    path = preset_path(name)
+    if not path:
+        return 400, {"error": "Give the preset a name with letters or numbers."}
+    PRESETS_DIR.mkdir(exist_ok=True)
+    data = {"name": name, "body": body.get("body", {})}
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return 200, {"id": path.stem}
+
+
+def delete_preset(body):
+    pid = body.get("id", "")
+    if not re.fullmatch(r"[a-z0-9-]+", pid or ""):
+        return 400, {"error": "Bad preset id."}
+    try:
+        (PRESETS_DIR / f"{pid}.json").unlink()
+    except FileNotFoundError:
+        pass
+    return 200, {"ok": True}
+
+
+def code_file(run_id, name):
+    d = run_dir_for(run_id)
+    if not d or not re.fullmatch(r"[A-Za-z0-9_.-]+", name or ""):
+        return 404, {"error": "Not found"}
+    path = d / "code" / name
+    if not path.is_file():
+        return 404, {"error": "Not found"}
+    return 200, {"name": name, "text": path.read_text(encoding="utf-8", errors="replace")}
+
+
+# ----- HTTP ------------------------------------------------------------
+
+def origin_allowed(origin):
+    if not origin:
+        return True
+    try:
+        return urlparse(origin).hostname in {"127.0.0.1", "localhost"}
+    except Exception:
+        return False
+
+
+class Handler(BaseHTTPRequestHandler):
+
+    def log_message(self, fmt, *args):
+        pass  # keep the terminal quiet
+
+    def allowed(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in {"127.0.0.1", "localhost"}:
+            self.reply(403, {"error": "Local connections only."})
+            return False
+        return True
+
+    def reply(self, code, data, content_type="application/json"):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        url = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        routes = {
+            "/api/state": lambda: state(),
+            "/api/runs": lambda: (200, {"runs": list_runs()}),
+            "/api/run": lambda: run_detail(q.get("id")),
+            "/api/log": lambda: log_text(q.get("run"), int(q.get("offset", 0) or 0)),
+            "/api/code": lambda: code_file(q.get("run"), q.get("file")),
+            "/api/transcript": lambda: transcript_text(q.get("run")),
+            "/api/stats": lambda: stats(),
+            "/api/presets": lambda: list_presets(),
+            "/api/preset": lambda: load_preset(q.get("id")),
+        }
+        if url.path in ("/", "/index.html"):
+            self.reply(200, UI_FILE.read_bytes(), "text/html; charset=utf-8")
+        elif url.path in routes:
+            self.reply(*routes[url.path]())
+        else:
+            self.reply(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        if not origin_allowed(self.headers.get("Origin")):
+            self.reply(403, {"error": "Local origin only."})
+            return
+        # JSON only: blocks other web pages from posting forms to this server.
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            self.reply(415, {"error": "JSON only."})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.reply(400, {"error": "Bad JSON."})
+            return
+        routes = {
+            "/api/start": lambda: start(body),
+            "/api/preview": lambda: preview(body),
+            "/api/pause": lambda: control_file("pause"),
+            "/api/unpause": lambda: control_file("pause", create=False),
+            "/api/stop": lambda: control_file("stop"),
+            "/api/command": lambda: command(body),
+            "/api/rounds": lambda: set_rounds(body),
+            "/api/close": lambda: close_browser(),
+            "/api/cleanup": lambda: cleanup(body),
+            "/api/presets/save": lambda: save_preset(body),
+            "/api/presets/delete": lambda: delete_preset(body),
+        }
+        path = urlparse(self.path).path
+        if path in routes:
+            try:
+                self.reply(*routes[path]())
+            except Exception as e:
+                self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+        else:
+            self.reply(404, {"error": "Not found"})
+
+
+def main():
+    parser = argparse.ArgumentParser(description="AI Switchboard control page")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+
+    reconcile_stale_runs()
+    running = find_running_run()
+    if running:
+        active["dir"] = running
+        print(f"Found a run still going: {running.name}", flush=True)
+
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    pid = str(os.getpid())
+    PID_FILE.write_text(pid, encoding="utf-8")
+    print(f"AI Switchboard: http://127.0.0.1:{args.port}   (Ctrl+C to quit)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServer stopped. Any run in progress keeps going.")
+    finally:
+        try:
+            if PID_FILE.exists() and PID_FILE.read_text(encoding="utf-8").strip() == pid:
+                PID_FILE.unlink()
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,50 @@
+{
+  "key": "chatgpt-work",
+  "variant_of": "chatgpt",
+  "label": "ChatGPT Work",
+  "default_timeout": 3600,
+  "hosts": ["chatgpt.com", "www.chatgpt.com"],
+  "url_patterns": ["/c/"],
+  "example": "https://chatgpt.com/c/...",
+  "proven": false,
+  "detect_selectors": [
+    "div.ProseMirror[contenteditable=\"true\"][aria-label=\"Work with ChatGPT\"]",
+    "[data-above-composer-conversation-id*=\"local-chatgpt\"]",
+    "[data-local-conversation-final-assistant]"
+  ],
+  "input_strategy": "insert",
+  "done_delay_s": 0.5,
+  "input_selectors": [
+    "div.ProseMirror[contenteditable=\"true\"][aria-label=\"Work with ChatGPT\"]",
+    ".ProseMirror[contenteditable=\"true\"][data-composer-markdown]",
+    ".ProseMirror[contenteditable=\"true\"]"
+  ],
+  "send_button_selectors": [
+    "button[type=\"submit\"][aria-label=\"Send\"]",
+    "button[aria-label=\"Send\"]"
+  ],
+  "response_selectors": [
+    "[data-markdown-text-style=\"assistant-message\"]:not([data-markdown-text-tone=\"tertiary\"])",
+    "[data-response-body]"
+  ],
+  "turn_selectors": [
+    "[data-turn-key]"
+  ],
+  "thinking_detectors": [
+    "button[aria-label=\"Stop\"]"
+  ],
+  "logged_out_detectors": [
+    "[data-testid=\"login-button\"]",
+    "[data-testid=\"signup-button\"]",
+    "[data-testid=\"login-form\"]"
+  ],
+  "turn_completion": {
+    "turn_selector": "[data-turn-key]",
+    "turn_key_attr": "data-turn-key",
+    "state_selector": "[data-talvt-turn-state]",
+    "state_attr": "data-talvt-turn-state",
+    "complete_value": "complete",
+    "cancelled_value": "cancelled",
+    "copy_button_selector": ".turn-action-controls button[aria-label=\"Copy\"]"
+  }
+}

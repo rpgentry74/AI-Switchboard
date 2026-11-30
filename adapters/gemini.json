@@ -1,0 +1,59 @@
+{
+  "key": "gemini",
+  "label": "Gemini",
+  "default_timeout": 600,
+  "hosts": ["gemini.google.com"],
+  "url_patterns": [
+    "/(?:u/\\d+/)?app/[^/]+",
+    "/(?:u/\\d+/)?gem/[^/]+/[^/]+"
+  ],
+  "example": "https://gemini.google.com/app/...",
+  "proven": false,
+  "input_strategy": "quill",
+  "done_delay_s": 4.0,
+  "input_selectors": [
+    ".ql-editor[contenteditable=\"true\"]",
+    "rich-textarea .ql-editor",
+    "div[contenteditable=\"true\"][aria-label=\"Enter a prompt here\"]",
+    "div[contenteditable=\"true\"][aria-label]",
+    ".input-area [contenteditable=\"true\"]",
+    "rich-textarea [contenteditable=\"true\"]"
+  ],
+  "send_button_selectors": [
+    "button.send-button",
+    "button[aria-label=\"Send message\"]",
+    "button[aria-label=\"Send\"]",
+    "button[aria-label=\"傳送訊息\"]",
+    "button[aria-label=\"送出\"]",
+    "button[data-mat-icon-name=\"send\"]",
+    ".send-button-container button",
+    ".input-area-container button.send",
+    "button.send-message-button"
+  ],
+  "response_selectors": [
+    ".model-response-text .markdown",
+    ".model-response-text",
+    "model-response .markdown",
+    "model-response message-content",
+    ".response-content .markdown",
+    ".message-content[data-message-id]"
+  ],
+  "turn_selectors": [
+    "model-response, user-query",
+    ".model-response-text"
+  ],
+  "thinking_detectors": [
+    ".loading-indicator",
+    ".thinking-indicator",
+    "mat-progress-bar",
+    "button[aria-label=\"Stop response\"]",
+    "button[aria-label=\"Stop\"]",
+    "button[aria-label=\"停止回應\"]",
+    ".response-streaming",
+    "[data-test-id=\"response-loading\"]"
+  ],
+  "logged_out_detectors": [
+    "a[href*=\"accounts.google.com/ServiceLogin\"]",
+    {"selector": "a, button", "text_includes": "Sign in"}
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "key": "meta",
+  "label": "Meta AI",
+  "default_timeout": 600,
+  "hosts": ["meta.ai", "www.meta.ai"],
+  "url_patterns": ["/(?:c|chat|prompt)/[^/]+"],
+  "example": "https://meta.ai/c/...",
+  "proven": false,
+  "input_strategy": "fill",
+  "done_delay_s": 4.0,
+  "input_selectors": [
+    "input[aria-label=\"Ask Meta AI\"]",
+    "textarea[aria-label=\"Ask Meta AI\"]",
+    "textarea[data-ecto-composer-prehydration-input]",
+    "[contenteditable=\"true\"][aria-label=\"Ask Meta AI\"]",
+    "[contenteditable=\"true\"][role=\"textbox\"]"
+  ],
+  "send_button_selectors": [
+    "[data-testid=\"composer-send-button\"]",
+    "button[aria-label=\"Send\"]"
+  ],
+  "response_selectors": [
+    "[data-message-item]:not([data-user-message])",
+    "[data-testid=\"assistant-message\"]"
+  ],
+  "turn_selectors": [
+    "[data-message-item]",
+    "[data-testid=\"assistant-message\"]"
+  ],
+  "thinking_detectors": [
+    "[data-testid=\"composer-stop-button\"]",
+    "button[aria-label=\"Stop\"]"
+  ],
+  "logged_out_detectors": [
+    "[inert] input[aria-label=\"Ask Meta AI\"]",
+    "[inert] textarea[data-ecto-composer-prehydration-input]",
+    "[data-testid=\"login-button\"]"
+  ]
+}

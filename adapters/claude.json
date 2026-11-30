@@ -1,0 +1,43 @@
+{
+  "key": "claude",
+  "label": "Claude",
+  "default_timeout": 600,
+  "hosts": ["claude.ai", "www.claude.ai"],
+  "url_patterns": ["/chat/[^/]+"],
+  "example": "https://claude.ai/chat/...",
+  "proven": false,
+  "input_strategy": "insert",
+  "done_delay_s": 4.0,
+  "input_selectors": [
+    ".ProseMirror[contenteditable=\"true\"]",
+    "[contenteditable=\"true\"].ProseMirror",
+    "div.ProseMirror",
+    "fieldset div[contenteditable=\"true\"]"
+  ],
+  "send_button_selectors": [
+    "button[aria-label=\"Send Message\"]",
+    "button[aria-label=\"Send message\"]",
+    "button[aria-label=\"Send\"]",
+    "fieldset button[type=\"button\"]:last-of-type"
+  ],
+  "response_selectors": [
+    "[data-cds=\"AssistantMessage\"] [data-perf-reply-text]",
+    ".font-claude-response",
+    "[data-is-streaming] .font-claude-response",
+    ".font-claude-message"
+  ],
+  "turn_selectors": [
+    "[data-cds=\"AssistantMessage\"]",
+    "[data-testid=\"user-message\"], .font-claude-response, .font-claude-message"
+  ],
+  "thinking_detectors": [
+    "[data-is-streaming=\"true\"]",
+    "button[aria-label=\"Stop Response\"]",
+    "button[aria-label=\"Stop response\"]",
+    "button[aria-label=\"Stop\"]"
+  ],
+  "logged_out_detectors": [
+    "input[type=\"email\"]",
+    "input[autocomplete=\"email\"]"
+  ]
+}

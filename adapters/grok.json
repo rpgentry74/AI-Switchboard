@@ -1,0 +1,57 @@
+{
+  "key": "grok",
+  "label": "Grok",
+  "default_timeout": 600,
+  "hosts": ["grok.com", "www.grok.com"],
+  "url_patterns": ["/c/", "/chat/"],
+  "example": "https://grok.com/c/...",
+  "proven": true,
+  "input_strategy": "fill",
+  "done_delay_s": 8.0,
+  "input_selectors": [
+    "[contenteditable=\"true\"][aria-label=\"Message Grok\"]",
+    "[data-testid=\"chat-input\"] .ProseMirror[contenteditable=\"true\"]",
+    "[data-testid=\"chat-input\"] [contenteditable=\"true\"]",
+    ".ProseMirror[contenteditable=\"true\"]",
+    "[data-testid=\"chat-input\"] textarea[aria-label=\"Ask Grok anything\"]",
+    "textarea[aria-label=\"Ask Grok anything\"]",
+    "[data-testid=\"chat-input\"] textarea"
+  ],
+  "send_button_selectors": [
+    "button[data-testid=\"chat-submit\"]",
+    "button[aria-label=\"Submit\"]",
+    "form button[type=\"submit\"]",
+    "button[type=\"submit\"]"
+  ],
+  "response_selectors": [
+    "[data-testid=\"assistant-message\"] .response-content-markdown",
+    "[data-testid=\"assistant-message\"]",
+    ".response-content-markdown",
+    ".message-bubble.assistant"
+  ],
+  "turn_selectors": [
+    "[data-testid=\"chat-transcript-scroller\"] [data-plane-row^=\"gateway:\"]",
+    "[data-testid=\"assistant-message\"]"
+  ],
+  "thinking_detectors": [
+    "button[data-testid=\"chat-stop-button\"]",
+    "button[data-testid=\"chat-stop\"]",
+    "button[aria-label=\"Stop\"]",
+    "button[aria-label=\"Stop generating\"]",
+    "button[aria-label=\"Stop response\"]",
+    "[data-streaming=\"true\"]",
+    {
+      "selector": ".thinking-container",
+      "text_includes": "Thinking",
+      "text_excludes": "Thought for"
+    }
+  ],
+  "logged_out_detectors": [
+    {"selector": "button", "text_includes": "Sign in"},
+    {"selector": "button", "text_includes": "Sign up"},
+    {"selector": "button", "text_includes": "Log in"},
+    "[data-testid=\"anon-paywall-sign-up-card\"]",
+    "a[href^=\"/sign-in\"]",
+    "a[href^=\"/sign-up\"]"
+  ]
+}
