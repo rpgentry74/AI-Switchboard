@@ -31,14 +31,22 @@ Site definitions live in `adapters/*.json` so each web UI is isolated and easy t
 
 The relay keeps a dedicated Chrome profile in `browser_profiles/chrome/` (or set `SWITCHBOARD_CHROME_PROFILE` to use another directory).
 
-Open that profile once to sign into the AI web chats you want to relay:
+For first-time sign-in, launch that profile **without** `--remote-debugging-port=9222` (sign-in flows such as Google OAuth or anti-bot checks can reject logins when remote debugging is active):
 
 ```bash
-google-chrome --remote-debugging-port=9222 --user-data-dir="$PWD/browser_profiles/chrome"
+google-chrome --user-data-dir="$PWD/browser_profiles/chrome" --profile-directory=Default
 ```
 
-- Opening Chrome with `--remote-debugging-port=9222` lets **Connect to my open Chrome (port 9222)** attach directly to that window during runs.
-- Or, after signing in once, you can close that Chrome window and use **Launch Chrome (default)** so the relay opens and closes Chrome for each run automatically.
+Sign into each AI web chat you plan to use, then **close that Chrome window** when finished so the profile directory is unlocked.
+
+Afterward, use the profile in either mode:
+
+- **Launch Chrome (default):** Leave that Chrome window closed; the relay opens and closes `browser_profiles/chrome` automatically for each run.
+- **Connect to my open Chrome (port 9222):** Click **Open browser** in the UI, or launch Chrome with `--remote-debugging-port=9222`:
+  ```bash
+  google-chrome --remote-debugging-port=9222 --user-data-dir="$PWD/browser_profiles/chrome" --profile-directory=Default
+  ```
+  so you can open chats, copy conversation links, and let **Connect to my open Chrome (port 9222)** attach directly to that window.
 
 ## Launching
 
@@ -82,7 +90,7 @@ To verify everything works before signing into live chats, open **Setup → 3 ·
 - **Local only & run outputs:** The server binds only to `127.0.0.1:8765`. Each run saves `transcript.md`, `events.jsonl`, `log.txt`, and extracted code blocks under `runs/<timestamp>/`.
 - **Profile lock:** Do not leave `browser_profiles/chrome` open *without* `--remote-debugging-port=9222` when starting a Launch-mode run (Chrome locks its profile directory; either launch with port `9222` for Connect mode or close it for Launch mode).
 - **Clipboard capture:** Default Grok reply capture briefly uses the system clipboard when copying a finished reply (the UI displays a warning while capturing).
-- **Sign-in & human verification:** If a site asks you to sign in or complete a verification check, complete it directly in the Chrome window — the relay never attempts to bypass checks or challenges.
+- **Sign-in & human verification:** If a site asks you to sign in or complete a verification check, complete it directly in the Chrome window — the relay never attempts to bypass checks or challenges. If a site rejects login while running on port `9222`, close that Chrome window, sign in once without `--remote-debugging-port=9222`, close Chrome, and resume.
 
 ## Adapter validation & live DOM check
 
