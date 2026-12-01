@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -33,6 +34,8 @@ PROFILE_DIR = os.environ.get(
     "SWITCHBOARD_CHROME_PROFILE",
     str(BASE_DIR / "browser_profiles" / "chrome"),
 )
+CHROME_BIN = os.environ.get("SWITCHBOARD_CHROME", "/usr/bin/google-chrome")
+CHROME_PROFILE = "Default"
 COMMANDS = {"resume", "end", "resend", "was_sent", "retry_read", "skip", "show_tab",
             "check_again", "start_anyway"}
 PRESETS_DIR = BASE_DIR / "presets"
@@ -558,6 +561,52 @@ def close_browser():
     return 400, {"error": "The relay isn't waiting to close."}
 
 
+def open_browser():
+    """Launch the dedicated Switchboard Chrome profile on port 9222."""
+    with lock:
+        reconcile_stale_runs()
+        chrome = shutil.which(CHROME_BIN) or (CHROME_BIN if os.path.isfile(CHROME_BIN) else None)
+        if not chrome:
+            return 500, {
+                "error": f"Chrome not found at {CHROME_BIN}. Set SWITCHBOARD_CHROME or install Google Chrome."
+            }
+        if process_alive() and not has_connect_chrome():
+            return 409, {
+                "error": "A relay run is currently active in Launch mode. "
+                         "Wait for it to finish, or use Show tab on the Run tab."
+            }
+        was_running = bool(list_profile_chrome_pids(include_connect=True))
+        was_connect = has_connect_chrome()
+        Path(PROFILE_DIR).mkdir(parents=True, exist_ok=True)
+        cmd = [
+            chrome,
+            "--remote-debugging-port=9222",
+            f"--user-data-dir={PROFILE_DIR}",
+            f"--profile-directory={CHROME_PROFILE}",
+        ]
+        proc = subprocess.Popen(
+            cmd,
+            cwd=BASE_DIR,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        time.sleep(0.25)
+        rc = proc.poll()
+        if rc is not None and rc != 0:
+            return 500, {
+                "error": f"Chrome exited immediately (code {rc}). "
+                         "Check that a desktop display is available and Chrome can start."
+            }
+        return 200, {
+            "ok": True,
+            "already_running": was_running,
+            "connect_chrome": True if not was_running else was_connect,
+            "profile": PROFILE_DIR,
+        }
+
+
 def cleanup(body=None):
     with lock:
         closed_relays = 0
@@ -819,6 +868,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/command": lambda: command(body),
             "/api/rounds": lambda: set_rounds(body),
             "/api/close": lambda: close_browser(),
+            "/api/open-browser": lambda: open_browser(),
             "/api/cleanup": lambda: cleanup(body),
             "/api/presets/save": lambda: save_preset(body),
             "/api/presets/delete": lambda: delete_preset(body),

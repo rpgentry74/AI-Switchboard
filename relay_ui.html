@@ -35,6 +35,7 @@ nav button.on, .subnav button.on { color: var(--accent); background: var(--bg); 
 .subnav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .subnav button.on { background: var(--panel); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 6px 6px 0 0; }
 .dot { display: inline-block; min-width: 8px; height: 8px; border-radius: 99px; background: var(--warn); margin-left: 6px; vertical-align: middle; }
+.dot.ok { background: var(--ok); }
 .theme { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .theme button { background: none; border: 0; padding: 4px 9px; font-size: 12.5px; color: var(--muted); cursor: pointer; font-weight: 600; }
 .theme button.on { background: var(--accent); color: #fff; }
@@ -133,6 +134,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; paddi
     <button data-tab="runs" title="Browse past runs, logs, transcripts, and saved code">Runs</button>
   </nav>
   <span id="pill">Idle</span>
+  <button class="btn small" type="button" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to sign in or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot></span></button>
   <span class="theme" title="Page theme">
     <button data-theme-choice="system">System</button><button data-theme-choice="light">Light</button><button data-theme-choice="dark">Dark</button>
   </span>
@@ -164,8 +166,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; paddi
 <!-- 1 Conversations -->
 <div id="sub-conv">
 <section>
-  <h2>Conversations</h2>
-  <div class="help" style="margin:-4px 0 10px">Paste links to two <b>existing conversations</b> (not the site homepage). Start each chat with at least one message first so it has its own URL (e.g. <code>/c/...</code> or <code>/chat/...</code>). Settings stay with the <b>position</b>, and both positions can use the same AI in different chats.</div>
+  <h2>Conversations
+    <button class="btn small" type="button" data-open-browser style="margin-left:auto" title="Launch the dedicated Switchboard Chrome profile (port 9222) to sign in or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot></span></button>
+  </h2>
+  <div class="help" style="margin:-4px 0 10px">Paste links to two <b>existing conversations</b> (not the site homepage). Click <b>Open browser</b> to launch the dedicated Switchboard Chrome profile if you need to sign in or copy links. Start each chat with at least one message first so it has its own URL (e.g. <code>/c/...</code> or <code>/chat/...</code>). Settings stay with the <b>position</b>, and both positions can use the same AI in different chats.</div>
   <div id="positions"></div>
   <div class="row opts">
     <label><input type="checkbox" id="sameSetup"> Same setup for both</label>
@@ -297,7 +301,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; paddi
   <div class="opt"><div><div class="name">Browser</div><div class="help">Which Chrome the relay uses.</div></div>
     <div class="opts"><label><input type="radio" name="b_browser" value="launch"> Launch Chrome <span class="tag proven">proven</span></label>
     <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222) <span class="tag new">new</span></label>
-    <div class="help">Connect uses the Chrome you opened from the menu; the relay closes only its own tabs at the end. If it can't connect, it launches Chrome as before.</div></div></div>
+    <div style="margin-top:6px"><button class="btn small" type="button" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to sign in or copy conversation links">Open Chrome (port 9222)<span class="dot ok hidden" data-browser-dot></span></button></div>
+    <div class="help">Connect uses the Chrome opened with <b>Open browser</b> / <b>Open Chrome (port 9222)</b> (or from your desktop menu); the relay closes only its own tabs at the end. If it can't connect, it launches Chrome as before.</div></div></div>
   <div class="opt"><div><div class="name">Bring tab to front</div><div class="help">Before working in a tab.</div></div>
     <div class="opts"><label><input type="radio" name="b_front" value="yes"> Yes <span class="tag proven">proven</span></label>
     <label><input type="radio" name="b_front" value="no"> No <span class="tag new">new</span></label>
@@ -1048,7 +1053,9 @@ function drawRun() {
   const waitingClose = current.can_close && st.browser_open && TERMINAL.includes(state);
   $("#closeBtn").disabled = !waitingClose;
   const inst = current.instances || {};
-  $("#cleanupBtn").disabled = !((inst.relays || 0) > 0 || (inst.chrome || 0) > 0 || live || waitingClose);
+  const chromeOpen = (inst.chrome || 0) > 0;
+  $$("[data-browser-dot]").forEach(d => d.classList.toggle("hidden", !chromeOpen));
+  $("#cleanupBtn").disabled = !((inst.relays || 0) > 0 || chromeOpen || live || waitingClose);
   $("#runNote").textContent = pauseRequested && state === "running"
     ? "Will pause before the next handoff."
     : (waitingClose
@@ -1094,6 +1101,21 @@ function drawRun() {
 
 async function cmd(c, extra = {}) { try { await api("/api/command", {cmd: c, ...extra}); } catch (e) { tell(e.message); } poll(); }
 
+$$("[data-open-browser]").forEach(b => b.onclick = async () => {
+  const btns = $$("[data-open-browser]");
+  btns.forEach(x => x.disabled = true);
+  try {
+    const r = await api("/api/open-browser", {});
+    const msg = !r.already_running
+      ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
+      : (r.connect_chrome
+        ? "Dedicated Chrome (port 9222) is already open — opened a new window."
+        : "Dedicated Chrome is already open (without port 9222) — opened a new window.");
+    toast(msg, null);
+    poll();
+  } catch (e) { tell(e.message); }
+  finally { btns.forEach(x => x.disabled = false); }
+});
 $("#pauseBtn").onclick = async () => { pauseRequested = !pauseRequested; await api(pauseRequested ? "/api/pause" : "/api/unpause", {}); drawRun(); };
 $("#stopBtn").onclick = async () => { if (await ask("Stop at the next handoff? The current turn finishes first.", "Stop")) { await api("/api/stop", {}); $("#runNote").textContent = "Will stop at the next handoff."; } };
 $("#closeBtn").onclick = async () => { try { await api("/api/close", {}); } catch (e) { tell(e.message); } poll(); };
