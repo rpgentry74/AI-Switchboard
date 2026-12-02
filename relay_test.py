@@ -66,6 +66,7 @@ BROWSER_DEFAULTS = {            # proven behavior
     "inactivity": 0,            # seconds without change before asking (chunked only)
     "confirm_send": False,      # look for your message to appear after sending
     "readiness": False,         # check each conversation before the first send
+    "virtual_display": False,   # run Launch Chrome on an isolated Xvfb/xpra display
 }
 BROWSER_CHOICES = {
     "browser": {"launch", "connect"},
@@ -328,6 +329,7 @@ def normalize(settings):
     b["front"] = bool(b["front"])
     b["confirm_send"] = bool(b["confirm_send"])
     b["readiness"] = bool(b["readiness"])
+    b["virtual_display"] = bool(b.get("virtual_display", False))
     b["inactivity"] = int(b["inactivity"] or 0)
     s["browser"] = b
     return s
@@ -384,6 +386,8 @@ def warnings(settings):
         out.append("The no-activity limit only works with Wait: Chunked. It's ignored now.")
     if b["entry"] == "type":
         out.append("Typing is slow for long messages (about 5 ms per character).")
+    if b["virtual_display"] and b["browser"] == "connect":
+        out.append("Virtual display only applies to Launch Chrome mode; Connect mode attaches to your already-open Chrome.")
     return out
 
 
@@ -755,6 +759,9 @@ class Run:
         self.restore_timeout = None   # (position, seconds) after a this-turn-only change
         self.browser_closed = False
         self._browser_alive_check = None
+        self.virtual_display = None
+        self.virtual_backend = None
+        self.peek_updated = None
 
     # ----- records -----------------------------------------------
 
@@ -771,7 +778,11 @@ class Run:
         self.status = {
             "state": state, "pid": os.getpid(), "updated": now(),
             "notes": self.notes, "timeouts": self.timeouts,
-            "rounds_total": self.rounds_total, **fields,
+            "rounds_total": self.rounds_total,
+            "virtual_display": self.virtual_display,
+            "virtual_backend": self.virtual_backend,
+            "peek_updated": self.peek_updated,
+            **fields,
         }
         tmp = self.dir / "status.json.tmp"
         tmp.write_text(json.dumps(self.status, ensure_ascii=False), encoding="utf-8")
@@ -881,6 +892,29 @@ class SkipTurn(Exception):
 # The relay
 # ===================================================================
 
+def take_peek(r, page):
+    """Capture a screenshot of `page` to run_dir/peek.png for the UI Peek modal."""
+    if page is None or not hasattr(page, "screenshot"):
+        print("[test] Peek screenshot unavailable in test mode.", flush=True)
+        return False
+    try:
+        tmp = r.dir / "peek.png.tmp"
+        page.screenshot(path=str(tmp), type="png", timeout=10000)
+        tmp.replace(r.dir / "peek.png")
+        r.peek_updated = now()
+        st = dict(r.status or {})
+        st["peek_updated"] = r.peek_updated
+        st["updated"] = r.peek_updated
+        r.status = st
+        st_tmp = r.dir / "status.json.tmp"
+        st_tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        st_tmp.replace(r.dir / "status.json")
+        return True
+    except Exception as e:
+        print(f"Peek screenshot failed: {type(e).__name__}: {e}", flush=True)
+        return False
+
+
 @contextmanager
 def open_browser_for(s, link, r, open_first=None):
     """Yield (context, first_page, connected) using the Browser option."""
@@ -890,16 +924,33 @@ def open_browser_for(s, link, r, open_first=None):
         return
 
     from browser import open_browser  # proven
+    b = s["browser"]
+    launch_fn = lambda conv: open_browser(conv, front=b["front"])
 
-    if s["browser"]["browser"] == "connect":
+    if b["browser"] == "connect":
         import browser_options as bo
-        with bo.connect_or_launch(link, open_browser,
+        with bo.connect_or_launch(link, launch_fn,
                                   lambda what, e: r.fallback(what, e),
                                   open_first=open_first) as opened:
             yield opened
         return
 
-    with open_browser(link) as (context, page):
+    if b.get("virtual_display"):
+        import browser_options as bo
+        with bo.virtual_display(r.dir) as vd:
+            r.virtual_display = vd["display"]
+            r.virtual_backend = vd["backend"]
+            vsize = tuple(map(int, vd["size"].split("x"))) if vd.get("size") else None
+            print(f"Using virtual display {vd['display']} ({vd['backend']}, {vd.get('size', 'default')}).", flush=True)
+            try:
+                with open_browser(link, front=b["front"], window_size=vsize) as (context, page):
+                    yield context, page, False
+            finally:
+                r.virtual_display = None
+                r.virtual_backend = None
+        return
+
+    with launch_fn(link) as (context, page):
         yield context, page, False
 
 
@@ -1092,11 +1143,26 @@ def check_readiness(r, s, sites, keys, links, pages):
             return
         for x in results:
             print(f"Readiness: {x['label']}: {x['state']} - {x['detail']}", flush=True)
-        cmd = r.wait_for_command(
-            {"check_again", "start_anyway", "end"},
-            state="not_ready", readiness=results,
-            detail="Not every conversation is ready. Nothing has been sent.",
-        )
+        while True:
+            cmd = r.wait_for_command(
+                {"check_again", "start_anyway", "end", "peek", "show_tab"},
+                state="not_ready", readiness=results,
+                can_show_tab=bool(pages),
+                detail="Not every conversation is ready. Nothing has been sent.",
+            )
+            if cmd["cmd"] == "peek":
+                if pages:
+                    take_peek(r, pages[0])
+                continue
+            if cmd["cmd"] == "show_tab":
+                if pages:
+                    idx = next((idx for idx, x in enumerate(results) if x["state"] != "ready"), 0)
+                    try:
+                        pages[idx].bring_to_front()
+                    except Exception:
+                        pass
+                continue
+            break
         r.event("user_choice", choice=cmd["cmd"])
         if cmd["cmd"] == "end":
             raise EndRun("Ended by you at the readiness check")
@@ -1139,7 +1205,7 @@ def relay(r, s, sites, keys, links, context, pages):
                 r.transcript("Opening prompt", message)
             else:
                 message = handoff_message(s, r.notes[i], reply, rnd, src, i)
-                message = maybe_pause(r, s, message, reply, rnd, src, i)
+                message = maybe_pause(r, s, message, reply, rnd, src, i, page=pages[i])
 
             reply = turn(r, s, sites[keys[i]], links[i], context, pages[i],
                          message, rnd=rnd, index=i, kind="turn")
@@ -1183,7 +1249,7 @@ def relay(r, s, sites, keys, links, context, pages):
         check_stop(r)
         final_rnd = r.rounds_total + 1
         message = final_handoff_message(s, reply, final_rnd, src)
-        message = maybe_pause(r, s, message, reply, final_rnd, src, 0, is_final=True)
+        message = maybe_pause(r, s, message, reply, final_rnd, src, 0, is_final=True, page=pages[0])
         final_reply = turn(
             r, s, sites[keys[0]], links[0], context, pages[0],
             message, rnd=final_rnd, index=0, kind="final_review",
@@ -1206,7 +1272,7 @@ def relay(r, s, sites, keys, links, context, pages):
     }
 
 
-def maybe_pause(r, s, message, reply, rnd, src, dst, is_final=False):
+def maybe_pause(r, s, message, reply, rnd, src, dst, is_final=False, page=None):
     """Pause before a handoff if asked. Returns the message to send."""
 
     if not (r.flag("pause") or s["pause_every_turn"]):
@@ -1220,12 +1286,25 @@ def maybe_pause(r, s, message, reply, rnd, src, dst, is_final=False):
     r.event("paused", round=rnd, position=dst, reason=reason)
     print(f"\nPaused before sending to {label(s, dst)} ({reason}).", flush=True)
 
-    cmd = r.wait_for_command(
-        {"resume", "end"},
-        state="paused", reason=reason, round=rnd, position=dst,
-        label=label(s, dst), pending_message=message,
-        detail=f"Paused before sending to {label(s, dst)}",
-    )
+    while True:
+        cmd = r.wait_for_command(
+            {"resume", "end", "peek", "show_tab"},
+            state="paused", reason=reason, round=rnd, position=dst,
+            label=label(s, dst), pending_message=message,
+            can_show_tab=(page is not None),
+            detail=f"Paused before sending to {label(s, dst)}",
+        )
+        if cmd["cmd"] == "peek":
+            take_peek(r, page)
+            continue
+        if cmd["cmd"] == "show_tab":
+            if page is not None:
+                try:
+                    page.bring_to_front()
+                except Exception:
+                    pass
+            continue
+        break
     r.clear("pause")
     r.clear("pending_handoff.md")
 
@@ -1285,7 +1364,7 @@ def turn(r, s, site, link, context, page, message, rnd, index, kind):
 
 
 def _front(s, page):
-    if s["browser"]["front"]:
+    if s["browser"]["front"] or s["browser"].get("virtual_display"):
         page.bring_to_front()
 
 
@@ -1326,11 +1405,11 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
             elif hasattr(site, "reload_spec"):
                 site.reload_spec()
 
-    # Optional: count turns now, to confirm the send afterwards.
+    # Optional: capture conversation snapshot now, to confirm the send afterwards.
     before = None
     if b["confirm_send"]:
         try:
-            before = site.count(page)
+            before = site.send_snapshot(page) if hasattr(site, "send_snapshot") else site.count(page)
         except Exception as e:
             r.fallback("confirm_send", e, **base)
 
@@ -1365,7 +1444,7 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
                 else:
                     reply = wait_loop(r, s, site, context, page, previous,
                                       8, base, who, marker)
-            elif b["wait"] == "single" and b["capture"] == "clipboard":
+            elif b["wait"] == "single" and b["capture"] == "clipboard" and not b.get("virtual_display"):
                 # Proven path, unchanged.
                 r.set_status("running", **base, phase="reading", capturing=uses_clip,
                              timeout=r.timeouts[index], wait_started=now(),
@@ -1456,11 +1535,13 @@ def send_with_choices(r, s, site, link, page, message, base, who, kind, before):
                 return
 
             cmd = None
-            while cmd is None or cmd["cmd"] == "show_tab":
-                if cmd:
+            while cmd is None or cmd["cmd"] in {"show_tab", "peek"}:
+                if cmd and cmd["cmd"] == "show_tab":
                     page.bring_to_front()
+                elif cmd and cmd["cmd"] == "peek":
+                    take_peek(r, page)
                 cmd = r.wait_for_command(
-                    {"resend", "was_sent", "end", "show_tab"},
+                    {"resend", "was_sent", "end", "show_tab", "peek"},
                     state="send_failed", **base, error=err,
                     detail=f"Send to {who} failed: outcome unknown. "
                            "Check the tab, then choose.",
@@ -1475,17 +1556,20 @@ def send_with_choices(r, s, site, link, page, message, base, who, kind, before):
             print("Resending (your choice).", flush=True)
             if b["confirm_send"]:
                 try:
-                    before = site.count(page)
+                    before = site.send_snapshot(page) if hasattr(site, "send_snapshot") else site.count(page)
                 except Exception:
                     before = None
 
 
 def appeared(site, page, before, seconds):
-    """Did the number of turns grow (your message appeared)?"""
+    """Did the submitted message appear (even if DOM virtualization caps turn count)?"""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
-            if site.count(page) > before:
+            if hasattr(site, "confirm_sent"):
+                if site.confirm_sent(page, before):
+                    return True
+            elif site.count(page) > before:
                 return True
         except Exception:
             return False
@@ -1515,7 +1599,7 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
                      capturing=clip_capture,
                      timeout=cap, wait_started=started_iso,
                      inactivity=inactivity, quiet=int(quiet),
-                     can_show_tab=chunked,
+                     can_show_tab=True,
                      detail=f"Waiting for {who}'s reply"
                             + (" (don't copy/paste right now)" if clip_capture else ""))
 
@@ -1529,10 +1613,15 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
                 + (f" ({detail})" if detail else "")
             )
 
-        if chunked:
-            if r.peek_command({"show_tab"}):
+        live_cmd = r.peek_command({"show_tab", "peek"})
+        if live_cmd:
+            if live_cmd["cmd"] == "show_tab":
                 page.bring_to_front()
                 print(f"Showing {who}'s tab.", flush=True)
+            elif live_cmd["cmd"] == "peek":
+                take_peek(r, page)
+
+        if chunked:
             if marker:
                 try:
                     if not site.check_marker(page, marker):
@@ -1630,7 +1719,7 @@ def read_failure(r, site, page, error, base, who, when, wait):
     )
     print(f"READ FAILED for {who} ({when}, {diag['reason']}): {err}", flush=True)
 
-    allowed = {"read_now", "retry_read", "show_tab", "skip", "end"}
+    allowed = {"read_now", "retry_read", "show_tab", "peek", "skip", "end"}
     if when == "after sending":
         allowed.add("paste_reply")
 
@@ -1650,6 +1739,9 @@ def read_failure(r, site, page, error, base, who, when, wait):
                     print(f"Showing {who}'s tab.", flush=True)
                 except Exception:
                     pass
+            continue
+        if cmd["cmd"] == "peek":
+            take_peek(r, page)
             continue
         if cmd["cmd"] == "paste_reply" and not str(cmd.get("message") or "").strip():
             print("Ignored empty pasted reply.", flush=True)
@@ -1711,6 +1803,7 @@ def main():
     g.add_argument("--inactivity", type=int, default=0, help="minutes without change (chunked)")
     g.add_argument("--confirm-send", action="store_true")
     g.add_argument("--readiness", action="store_true")
+    g.add_argument("--virtual-display", action="store_true", help="run Launch Chrome on an isolated Xvfb/xpra display")
     args = parser.parse_args()
 
     if args.run:
@@ -1746,7 +1839,7 @@ def main():
             "browser": args.browser, "front": not args.no_front,
             "capture": args.capture, "entry": args.entry, "wait": args.wait,
             "inactivity": args.inactivity * 60, "confirm_send": args.confirm_send,
-            "readiness": args.readiness,
+            "readiness": args.readiness, "virtual_display": args.virtual_display,
         },
     })
 

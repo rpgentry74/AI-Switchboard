@@ -103,15 +103,23 @@ nav button {
 nav button:hover { color: var(--text); border-color: var(--line); }
 nav button[aria-current="page"] { color: var(--accent); background: var(--bg); border-color: var(--line); }
 
-.header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hgroup { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hsep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
 #pill {
   font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
   background: var(--bg); color: var(--text); border: 1px solid var(--line-control); cursor: pointer;
 }
 #pill:hover { border-color: var(--accent); }
+#pill.live { color: var(--accent); border-color: var(--accent); }
+#pill.paused { background: var(--sent-bg); color: var(--sent); border-color: var(--sent); }
+#pill.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
 .mode-badge {
-  font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px;
-  background: var(--sent-bg); color: var(--sent); border: 1px solid var(--sent);
+  font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px;
+  background: var(--bg); color: var(--muted); border: 1px solid var(--line);
+}
+.mode-badge.test {
+  font-weight: 700; background: var(--sent-bg); color: var(--sent); border-color: var(--sent);
 }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; background: var(--warn); margin-left: 6px; vertical-align: middle; }
 .dot.ok { background: var(--ok); }
@@ -160,19 +168,19 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-btn); width
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .opts label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; cursor: pointer; }
 
-button.btn, summary.btn {
+button.btn, summary.btn, a.btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   padding: 7px 13px; border-radius: 7px; border: 1px solid var(--line-control);
   background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; font-size: 13.5px;
   list-style: none; user-select: none;
 }
 summary.btn::-webkit-details-marker { display: none; }
-button.btn:hover:not(:disabled), summary.btn:hover { border-color: var(--accent); color: var(--accent); }
+button.btn:hover:not(:disabled), summary.btn:hover, a.btn:hover { border-color: var(--accent); color: var(--accent); }
 button.primary { background: var(--accent-btn); color: var(--accent-btn-text); border-color: var(--accent-btn); }
 button.primary:hover:not(:disabled) { opacity: .92; color: var(--accent-btn-text); border-color: var(--accent-btn); }
 button.danger { color: var(--warn); border-color: var(--warn); }
 button.danger:hover:not(:disabled) { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
-button.small, summary.small { padding: 4px 10px; font-size: 12.5px; }
+button.small, summary.small, a.small { padding: 4px 10px; font-size: 12.5px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 .chips { margin-top: 4px; }
@@ -201,6 +209,10 @@ details.menu > div.menu-pop {
 }
 details.menu > div.menu-pop button { width: 100%; justify-content: flex-start; text-align: left; }
 details.menu > div.menu-pop hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+summary.icon-btn { padding: 5px 8px; min-height: 28px; }
+.menu-label { font-size: 11.5px; font-weight: 700; color: var(--muted); padding: 2px 4px 0; text-transform: uppercase; letter-spacing: .04em; }
+.menu-pop .theme { width: 100%; }
+.menu-pop .theme button { width: auto; flex: 1; justify-content: center; text-align: center; }
 
 .basics-bar {
   display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
@@ -305,6 +317,8 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
   box-shadow: 0 12px 40px rgba(0, 0, 0, .45); max-height: 88vh; display: flex; flex-direction: column;
 }
 .modal-card.wide { max-width: 840px; }
+.modal-card.live { width: min(94vw, calc(76vh * 16 / 9)); max-width: 94vw; max-height: 92vh; }
+#liveViewFrame { width: 100%; aspect-ratio: 16 / 9; max-height: 76vh; display: block; border: 1px solid var(--line-control); border-radius: 8px; background: #111; }
 .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .modal-head h2 { margin: 0; font-size: 16.5px; }
 .modal-body { overflow: auto; padding-right: 2px; }
@@ -331,14 +345,35 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <button type="button" data-tab="runs">Runs</button>
   </nav>
   <div class="header-right">
-    <button type="button" id="pill" aria-live="polite" title="Current relay status (click to open Run tab)">Idle</button>
-    <span id="modeBadge" class="mode-badge hidden" aria-live="polite"></span>
-    <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
-    <button class="btn small danger hidden" type="button" id="headerCleanupBtn" title="Stop lingering relay processes and close dedicated Chrome windows (browser_profiles/chrome)">Clean up</button>
-    <button class="btn small" type="button" id="settingsBtn" aria-haspopup="dialog" title="Configure Browser options and Test mode">Settings <span id="settingsTag" class="small"></span></button>
-    <div class="theme" role="group" aria-label="Color theme">
-      <button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    <div class="hgroup" role="group" aria-label="Run status">
+      <button type="button" id="pill" aria-live="polite" title="Current relay status (click to open Run tab)">Idle</button>
+      <span id="modeBadge" class="mode-badge hidden" aria-live="polite"></span>
     </div>
+    <span class="hsep" aria-hidden="true"></span>
+    <div class="hgroup" role="group" aria-label="Browser controls">
+      <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span id="openBrowserLabel">Open browser</span><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
+      <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
+    </div>
+    <span class="hsep" aria-hidden="true"></span>
+    <details class="menu" id="appMenu">
+      <summary class="btn small icon-btn" id="appMenuBtn" aria-label="Settings and tools" title="Settings, theme, and cleanup">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span class="sr-only">Settings and tools</span>
+      </summary>
+      <div class="menu-pop" role="group" aria-label="Settings and tools">
+        <button class="btn small" type="button" id="settingsBtn" aria-haspopup="dialog">Browser &amp; relay settings&hellip; <span id="settingsTag" class="small" style="margin-left:auto"></span></button>
+        <hr>
+        <div class="menu-label">Theme</div>
+        <div class="theme" role="group" aria-label="Color theme">
+          <button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        </div>
+        <hr>
+        <button class="btn small danger" type="button" id="headerCleanupBtn" title="Stop lingering relay processes and close dedicated Chrome windows (browser_profiles/chrome)">Clean up instances</button>
+      </div>
+    </details>
   </div>
 </header>
 
@@ -499,7 +534,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <div class="row">
       <button class="btn" type="button" id="pauseBtn">Pause at next handoff</button>
       <button class="btn danger" type="button" id="stopBtn">Stop at next handoff</button>
-      <button class="btn" type="button" id="showTabRunBtn">Show tab</button>
     </div>
     <div class="row hidden" id="liveRoundsRow" style="margin-top:10px">
       <label class="tinput" for="liveRounds">Total rounds:
@@ -555,6 +589,8 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <div class="small" id="failMeta" style="margin:-4px 0 10px"></div>
     <div class="row" id="sendFailBtns">
       <button class="btn primary" type="button" id="showTabBtn">Show tab</button>
+      <button class="btn primary hidden" type="button" id="attachSendBtn" title="Open the hidden Chrome window interactively via xpra">Open live window</button>
+      <button class="btn" type="button" id="peekSendBtn">Peek</button>
       <button class="btn" type="button" id="resendBtn">It was NOT sent &rarr; Resend</button>
       <button class="btn" type="button" id="wasSentBtn">It WAS sent &rarr; Continue to reading</button>
       <button class="btn danger" type="button" data-end>End run</button>
@@ -562,6 +598,8 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <div id="readFailBox">
       <div class="row" id="readFailBtns" style="margin-bottom:10px">
         <button class="btn" type="button" id="showTabReadBtn">Show tab</button>
+        <button class="btn" type="button" id="peekFailBtn">Peek</button>
+        <button class="btn hidden" type="button" id="attachFailBtn">Open live window</button>
         <button class="btn" type="button" id="readNowBtn" title="Hot-reload adapter selectors and check immediately without starting a long wait">Read now</button>
         <button class="btn" type="button" id="retryBtn">Keep waiting</button>
         <button class="btn" type="button" id="skipBtn">Skip this turn</button>
@@ -709,6 +747,14 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
       </div>
 
       <div class="opt">
+        <div><div class="name">Virtual display</div><div class="help">Keep Chrome off your desktop completely.</div></div>
+        <div>
+          <div class="opts"><label><input type="checkbox" id="b_vdisp"> Run Chrome on a virtual display (Xvfb) <span class="tag new">new</span></label></div>
+          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; use <b>Peek</b> or <b>Open live window</b> in the top bar if a site needs you.</div>
+        </div>
+      </div>
+
+      <div class="opt">
         <div><div class="name">Test mode</div><div class="help">Practice without touching real AIs.</div></div>
         <div>
           <div class="opts"><label><input type="checkbox" id="testMode"> Use a fake AI</label></div>
@@ -733,6 +779,42 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <div class="modal-foot">
       <button class="btn" type="button" id="previewCloseFoot">Back to Setup</button>
       <button class="btn primary" type="button" id="previewStartBtn">Start relay</button>
+    </div>
+  </div>
+</div>
+
+<!-- Peek screenshot modal -->
+<div id="peekBack" class="modal-back hidden">
+  <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="peekTitle">
+    <div class="modal-head">
+      <h2 id="peekTitle">Tab screenshot</h2>
+      <button class="btn small" type="button" id="peekClose" style="margin-left:auto" aria-label="Close screenshot">Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="small" id="peekStatus" aria-live="polite" style="margin-bottom:8px">Requesting screenshot&hellip;</div>
+      <img id="peekImg" class="hidden" alt="Live screenshot of active browser tab" style="max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px">
+    </div>
+    <div class="modal-foot">
+      <button class="btn hidden" type="button" id="peekAttachBtn">Open live window</button>
+      <button class="btn" type="button" id="peekRefreshBtn">Refresh screenshot</button>
+      <button class="btn primary" type="button" id="peekCloseFoot">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Embedded live browser modal (noVNC) -->
+<div id="liveViewBack" class="modal-back hidden">
+  <div class="modal-card live" role="dialog" aria-modal="true" aria-labelledby="liveViewTitle">
+    <div class="modal-head">
+      <h2 id="liveViewTitle">Live browser</h2>
+      <span class="small" id="liveViewInfo"></span>
+      <a class="btn small" id="liveViewPopout" target="_blank" rel="noopener" style="margin-left:auto;text-decoration:none">Open in new tab</a>
+      <button class="btn small hidden" type="button" id="liveViewNativeBtn">Native window</button>
+      <button class="btn small" type="button" id="liveViewClose" aria-label="Close live browser view">Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="help" style="margin-bottom:8px">Interactive view of the hidden Chrome. Closing this view leaves Chrome and your relay running.</div>
+      <iframe id="liveViewFrame" title="Live virtual browser" allow="fullscreen" allowfullscreen></iframe>
     </div>
   </div>
 </div>
@@ -815,7 +897,7 @@ const ask = (text, ok = "OK", cancel = "Cancel") => dialog(text, {ok, cancel});
 const tell = text => dialog(text, {cancel: null, title: "Notice"});
 const askText = (text, value = "") => dialog(text, {input: value, title: "Save preset"});
 
-function bindModal(backSel, closeEls, openerSel) {
+function bindModal(backSel, closeEls, openerSel, onClose = null) {
   let prev = null;
   const back = $(backSel);
   const open = () => {
@@ -827,6 +909,7 @@ function bindModal(backSel, closeEls, openerSel) {
   const close = () => {
     if (back.classList.contains("hidden")) return;
     back.classList.add("hidden");
+    if (onClose) onClose();
     if (prev && typeof prev.focus === "function") prev.focus();
     else if (openerSel && $(openerSel)) $(openerSel).focus();
   };
@@ -848,10 +931,12 @@ let SUGG = {
   meta: {seconds: 600, source: "starting value"},
   test: {seconds: 60, source: "starting value"},
 };
-const BROWSER_PROVEN = {browser: "launch", front: true, capture: "clipboard", entry: "fill", wait: "single", inactivity: 0, confirm_send: false, readiness: false};
+const BROWSER_PROVEN = {browser: "launch", front: true, capture: "clipboard", entry: "fill", wait: "single", inactivity: 0, confirm_send: false, readiness: false, virtual_display: false};
+let CAPS = {xvfb: true, x11vnc: false, novnc: false, vncviewer: false, xpra: false, live_mode: null};
 let files = [];
 let current = {run: null, status: {}, alive: false};
 let logOffset = 0, logRun = null, pendingShownFor = null, failShownFor = null, pauseRequested = false, stopRequested = false;
+let lastPeekSeen = null, peekPending = false, liveViewPoppedOut = false;
 let runLabels = {}, transcriptSize = -1, transcriptRun = null;
 let liveRoundsFor = null, liveRoundsVal = null, showProblems = false, autoLogFor = null;
 
@@ -880,15 +965,34 @@ function showTab(name) {
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $("#pill").onclick = () => showTab("run");
 
-const settingsModal = bindModal("#settingsBack", ["#settingsClose", "#settingsDone"], "#settingsBtn");
+const settingsModal = bindModal("#settingsBack", ["#settingsClose", "#settingsDone"], "#appMenuBtn");
 const previewModal = bindModal("#previewBack", ["#previewClose", "#previewCloseFoot"], "#toReview");
-$("#settingsBtn").onclick = () => { settingsModal.open(); doPreview().catch(() => {}); };
+const peekModal = bindModal("#peekBack", ["#peekClose", "#peekCloseFoot"], "#headerPeekBtn");
+const liveViewModal = bindModal("#liveViewBack", ["#liveViewClose"], "#openBrowserBtn", () => {
+  $("#liveViewFrame").src = "about:blank";
+  if (!liveViewPoppedOut) api("/api/detach-display", {}).catch(() => {});
+  liveViewPoppedOut = false;
+});
+$("#liveViewPopout").onclick = () => { liveViewPoppedOut = true; liveViewModal.close(); };
+$("#liveViewNativeBtn").onclick = () => { liveViewModal.close(); attachVirtualDisplay("vncviewer"); };
+$("#settingsBtn").onclick = () => { $("#appMenu").open = false; settingsModal.open(); doPreview().catch(() => {}); };
 
-// Close Reset & manage menu when clicking a menu button or outside.
-document.addEventListener("click", e => {
-  const menu = $("#resetMenu");
-  if (!menu) return;
-  if (menu.open && (!menu.contains(e.target) || e.target.closest(".menu-pop button"))) menu.open = false;
+// Close Reset & manage / Settings & tools dropdowns on outside click, button action, or Escape.
+["#resetMenu", "#appMenu"].forEach(sel => {
+  document.addEventListener("click", e => {
+    const menu = $(sel);
+    if (!menu || !menu.open) return;
+    if (!menu.contains(e.target) || e.target.closest(".menu-pop button:not([data-theme-choice])")) menu.open = false;
+  });
+  document.addEventListener("keydown", e => {
+    const menu = $(sel);
+    if (e.key === "Escape" && menu && menu.open) {
+      e.preventDefault();
+      menu.open = false;
+      const sum = menu.querySelector("summary");
+      if (sum) sum.focus();
+    }
+  });
 });
 
 // ------------------------- positions --------------------------
@@ -1090,16 +1194,36 @@ function refreshModeBadges() {
   const test = $("#testMode").checked;
   const changed = Object.keys(BROWSER_PROVEN).filter(k => b[k] !== BROWSER_PROVEN[k]).length;
   const tagParts = [];
-  if (changed) tagParts.push(`${changed} new`);
+  if (changed) tagParts.push(`${changed} custom`);
   if (test) tagParts.push("Test");
   $("#settingsTag").textContent = tagParts.length ? `(${tagParts.join(", ")})` : "";
 
   const modeBits = [];
   if (test) modeBits.push("TEST MODE (fake AI)");
   if (b.browser === "connect") modeBits.push("Connect :9222");
+  else if (b.virtual_display) modeBits.push("Virtual display");
   const mb = $("#modeBadge");
   mb.textContent = modeBits.join(" · ");
   mb.classList.toggle("hidden", !modeBits.length);
+  mb.classList.toggle("test", test);
+}
+
+function refreshCapabilities() {
+  const hasXvfb = CAPS.xvfb !== false;
+  $("#b_vdisp").disabled = !hasXvfb;
+  if (!hasXvfb) {
+    $("#vdispHelp").textContent = "Xvfb is not installed on this machine (sudo apt install xvfb).";
+  } else if (CAPS.x11vnc && CAPS.vncviewer) {
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size; use Open live window or Peek in the top bar.";
+  } else if (CAPS.x11vnc && CAPS.novnc) {
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + noVNC (embedded in Firefox). Runs Chrome off-screen at your monitor size; Open live window opens right inside Firefox (install tigervnc-viewer to prefer a native window).";
+  } else if (CAPS.x11vnc) {
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc. Install TigerVNC (sudo apt install tigervnc-viewer) or embedded Firefox view (sudo apt install novnc websockify); Peek works now.";
+  } else if (CAPS.xpra) {
+    $("#vdispHelp").textContent = "Detected Xvfb + xpra. Runs Chrome invisibly on a virtual display; use Peek or Open live window in the top bar if a site needs you.";
+  } else {
+    $("#vdispHelp").textContent = "Detected Xvfb only. Install TigerVNC (sudo apt install tigervnc-viewer) or use Peek in the top bar for screenshots.";
+  }
 }
 
 function mirror() {
@@ -1223,6 +1347,7 @@ function gatherBrowser() {
     capture: r("b_capture") || "clipboard", entry: r("b_entry") || "fill", wait: r("b_wait") || "single",
     inactivity: Math.max(0, +$("#b_inactivity").value || 0) * 60,
     confirm_send: $("#b_confirm").checked, readiness: $("#b_ready").checked,
+    virtual_display: $("#b_vdisp").checked,
   };
 }
 function fillBrowser(b) {
@@ -1232,6 +1357,7 @@ function fillBrowser(b) {
   set("b_entry", b.entry); set("b_wait", b.wait);
   $("#b_inactivity").value = Math.round((b.inactivity || 0) / 60);
   $("#b_confirm").checked = !!b.confirm_send; $("#b_ready").checked = !!b.readiness;
+  $("#b_vdisp").checked = !!b.virtual_display;
   refreshModeBadges();
 }
 let warnTimer = null;
@@ -1374,6 +1500,7 @@ async function startRelay() {
     if (!await ask(p.summary + note + "\n\nStart now?", "Start relay")) return;
     await api("/api/start", gather());
     pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
+    lastPeekSeen = null; peekPending = false; $("#peekImg").classList.add("hidden"); $("#peekImg").removeAttribute("src");
     liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
     showTab("run"); poll();
   } catch (e) {
@@ -1384,6 +1511,7 @@ async function startRelay() {
           toast(`Cleaned up ${cr.closed_relays || 0} relay process(es) and ${cr.closed_chrome || 0} Chrome process(es).`, null);
           await api("/api/start", gather());
           pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
+    lastPeekSeen = null; peekPending = false; $("#peekImg").classList.add("hidden"); $("#peekImg").removeAttribute("src");
           liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
           showTab("run"); poll();
           return;
@@ -1419,7 +1547,7 @@ function drawChips(st) {
     if (TERMINAL.includes(st.state)) text = STATE_TEXT[st.state];
     else if (st.position === i) {
       if (st.state === "paused") { cls = "active"; text = "Up next (paused)"; }
-      else if (st.state === "send_failed" || st.state === "read_failed") { cls = "need"; text = "Needs you: " + STATE_TEXT[st.state].toLowerCase(); }
+      else if (st.state === "send_failed" || st.state === "read_failed") { cls = "need"; text = "Action needed below"; }
       else if (st.phase === "reading") {
         cls = "active"; text = "Waiting for reply · " + waitingClock(st);
         if (st.inactivity) text += ` · no change ${clock(st.quiet || 0)} of ${clock(st.inactivity)}`;
@@ -1436,13 +1564,28 @@ function drawChips(st) {
 function drawRun() {
   const st = current.status || {}, state = st.state;
   const live = current.alive;
-  $("#pill").textContent = current.run ? (STATE_TEXT[state] || state || "…") + (live || TERMINAL.includes(state) || !state ? "" : " (process ended)") : "Idle";
-  $("#banner").className = "banner" + (["failed", "send_failed", "read_failed"].includes(state) ? " warn" : "");
+  const pill = $("#pill");
+  let pillText = "Idle";
+  if (current.run) {
+    pillText = STATE_TEXT[state] || state || "…";
+    if (["running", "paused"].includes(state) && st.round != null) {
+      pillText += ` · Rd ${st.round}${st.rounds_total ? "/" + st.rounds_total : ""}`;
+    }
+    if (!live && !TERMINAL.includes(state) && state) pillText += " (process ended)";
+  }
+  pill.textContent = pillText;
+  pill.classList.toggle("live", Boolean(live && ["starting", "running"].includes(state)));
+  pill.classList.toggle("paused", Boolean(live && state === "paused"));
+  pill.classList.toggle("warn", Boolean(current.run && ["failed", "send_failed", "read_failed", "not_ready"].includes(state)));
+  const hasActionPanel = live && ["send_failed", "read_failed", "not_ready", "paused"].includes(state);
+  $("#banner").className = "banner" + (state === "failed" ? " warn" : "");
   const roundInfo = st.round != null
     ? ` · round ${st.round}${st.rounds_total ? " of " + st.rounds_total : ""}`
     : (st.rounds_total ? ` · ${st.rounds_total} round(s)` : "");
   $("#banner").innerHTML = current.run
-    ? `<b>${esc(STATE_TEXT[state] || state || "…")}</b> · ${esc(st.detail || "")}<div class="small">Run ${esc(current.run)}${roundInfo}</div>`
+    ? (hasActionPanel
+      ? `<b>Run ${esc(current.run)}</b>${roundInfo}`
+      : `<b>${esc(STATE_TEXT[state] || state || "…")}</b> · ${esc(st.detail || "")}<div class="small">Run ${esc(current.run)}${roundInfo}</div>`)
     : "<b>No run yet.</b> Start one from Setup.";
   drawChips(st);
   $("#captureWarn").classList.toggle("hidden", !(live && state === "running" && st.capturing));
@@ -1456,8 +1599,63 @@ function drawRun() {
   $("#stopBtn").disabled = !running;
   $("#stopBtn").textContent = stopRequested ? "Cancel stop" : "Stop at next handoff";
   $("#stopBtn").setAttribute("aria-pressed", String(Boolean(running && stopRequested)));
-  $("#showTabRunBtn").disabled = !(live && state === "running" && st.can_show_tab);
+  const inst = current.instances || {};
+  const chromeOpen = (inst.chrome || 0) > 0;
+  const connectChrome = Boolean(inst.connect_chrome);
   const activeRun = live && !TERMINAL.includes(state);
+  const canVncAttach = Boolean(st.virtual_display) && st.virtual_backend === "xvfb" && Boolean(CAPS.x11vnc) && (Boolean(CAPS.novnc) || Boolean(CAPS.vncviewer));
+  const canXpraAttach = Boolean(st.virtual_display) && st.virtual_backend === "xpra" && Boolean(CAPS.xpra);
+  const canAttach = (live || Boolean(st.browser_open)) && (canVncAttach || canXpraAttach);
+  const isXvfbOnly = activeRun && Boolean(st.virtual_display) && !canAttach;
+  const isLaunchActive = activeRun && !connectChrome && !st.virtual_display;
+  const canPeek = activeRun && (state !== "running" || Boolean(st.can_show_tab));
+  const canShowTab = activeRun && (state === "send_failed" || state === "read_failed" || Boolean(st.can_show_tab));
+
+  const hdrBtn = $("#openBrowserBtn");
+  const hdrLbl = $("#openBrowserLabel");
+  const hdrPeek = $("#headerPeekBtn");
+  if (canAttach) {
+    hdrBtn.dataset.action = "attach";
+    hdrBtn.disabled = false;
+    hdrLbl.textContent = "Open live window";
+    hdrBtn.title = (canVncAttach && !CAPS.vncviewer && CAPS.novnc)
+      ? "Open an interactive view of the hidden Chrome right inside Firefox (closing it leaves Chrome running)"
+      : "Open the hidden Chrome window interactively (closing the viewer leaves Chrome running)";
+    hdrPeek.classList.toggle("hidden", !canPeek);
+  } else if (isXvfbOnly) {
+    hdrBtn.dataset.action = "peek";
+    hdrBtn.disabled = !canPeek;
+    hdrLbl.textContent = "Peek browser";
+    hdrBtn.title = "Take a screenshot of the hidden Chrome tab (install xpra for a live interactive window)";
+    hdrPeek.classList.add("hidden");
+  } else if (isLaunchActive) {
+    hdrBtn.dataset.action = "show_tab";
+    hdrBtn.disabled = !canShowTab;
+    hdrLbl.textContent = "Show tab";
+    hdrBtn.title = "Bring the active conversation tab to the front";
+    hdrPeek.classList.toggle("hidden", !canPeek);
+  } else {
+    hdrBtn.dataset.action = "open";
+    hdrBtn.disabled = false;
+    hdrLbl.textContent = "Open browser";
+    hdrBtn.title = "Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links";
+    hdrPeek.classList.add("hidden");
+  }
+
+  ["#attachSendBtn", "#attachFailBtn", "#peekAttachBtn"].forEach(s => $(s).classList.toggle("hidden", !canAttach));
+  $("#showTabBtn").classList.toggle("hidden", canAttach);
+  $("#showTabReadBtn").classList.toggle("hidden", canAttach);
+  $("#peekSendBtn").disabled = !canPeek;
+  $("#peekFailBtn").disabled = !canPeek;
+  if (st.peek_updated && st.peek_updated !== lastPeekSeen) {
+    lastPeekSeen = st.peek_updated;
+    peekPending = false;
+    $("#peekImg").src = `/api/peek?run=${encodeURIComponent(current.run)}&t=${encodeURIComponent(st.peek_updated)}`;
+    $("#peekImg").classList.remove("hidden");
+    $("#peekStatus").textContent = `Screenshot updated at ${st.peek_updated}`;
+  } else if (peekPending && current.run) {
+    $("#peekStatus").textContent = "Capturing screenshot…";
+  }
   $("#liveRoundsRow").classList.toggle("hidden", !activeRun);
   if (activeRun) {
     const rt = st.rounds_total;
@@ -1481,13 +1679,11 @@ function drawRun() {
 
   const waitingClose = current.can_close && st.browser_open && TERMINAL.includes(state);
   $("#closeBtn").disabled = !waitingClose;
-  const inst = current.instances || {};
-  const chromeOpen = (inst.chrome || 0) > 0;
   const hasInstances = (inst.relays || 0) > 0 || chromeOpen || live || waitingClose;
   $$("[data-browser-dot]").forEach(d => d.classList.toggle("hidden", !chromeOpen));
   $("#browserRunSr").textContent = chromeOpen ? " (dedicated Chrome running)" : "";
   $("#cleanupBtn").disabled = !hasInstances;
-  $("#headerCleanupBtn").classList.toggle("hidden", !hasInstances);
+  $("#headerCleanupBtn").disabled = !hasInstances;
   $("#runNote").textContent = stopRequested && running
     ? "Will stop cleanly after the current turn finishes."
     : (pauseRequested && running
@@ -1554,7 +1750,7 @@ function drawRun() {
       (String(st.when || "").startsWith("before") ? ", and nothing is sent to " + st.label + "." : ".");
   }
 
-  if (["failed", "send_failed", "read_failed", "not_ready"].includes(state) && autoLogFor !== `${current.run}:${state}:${st.updated}`) {
+  if (state === "failed" && autoLogFor !== `${current.run}:${state}:${st.updated}`) {
     autoLogFor = `${current.run}:${state}:${st.updated}`;
     $("#logDetails").open = true;
   }
@@ -1563,15 +1759,32 @@ function drawRun() {
 async function cmd(c, extra = {}) { try { await api("/api/command", {cmd: c, ...extra}); } catch (e) { tell(e.message); } poll(); }
 
 $$("[data-open-browser]").forEach(b => b.onclick = async () => {
+  const action = b.dataset.action || "open";
+  if (action === "peek") { requestPeek(); return; }
+  if (action === "show_tab") { cmd("show_tab"); return; }
+  if (action === "attach") {
+    const btns = $$("[data-open-browser]");
+    btns.forEach(x => x.disabled = true);
+    try { await attachVirtualDisplay(); }
+    finally { btns.forEach(x => x.disabled = false); }
+    return;
+  }
   const btns = $$("[data-open-browser]");
   btns.forEach(x => x.disabled = true);
   try {
     const r = await api("/api/open-browser", {});
-    const msg = !r.already_running
-      ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
-      : (r.connect_chrome
-        ? "Dedicated Chrome (port 9222) is already open — opened a new window."
-        : "Dedicated Chrome is already open (without port 9222) — opened a new window.");
+    if (r.attached_virtual && r.mode === "novnc" && r.url) {
+      openEmbeddedLiveView(r);
+      poll();
+      return;
+    }
+    const msg = r.attached_virtual
+      ? `Opened live window for virtual display ${r.display}. Close the window anytime — Chrome keeps running.`
+      : (!r.already_running
+        ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
+        : (r.connect_chrome
+          ? "Dedicated Chrome (port 9222) is already open — opened a new window."
+          : "Dedicated Chrome is already open (without port 9222) — opened a new window."));
     toast(msg, null);
     poll();
   } catch (e) { tell(e.message); }
@@ -1587,7 +1800,7 @@ async function runCleanup() {
   poll();
 }
 $("#cleanupBtn").onclick = runCleanup;
-$("#headerCleanupBtn").onclick = runCleanup;
+$("#headerCleanupBtn").onclick = () => { $("#appMenu").open = false; runCleanup(); };
 
 $("#pauseBtn").onclick = async () => { pauseRequested = !pauseRequested; await api(pauseRequested ? "/api/pause" : "/api/unpause", {}); drawRun(); };
 $("#stopBtn").onclick = async () => {
@@ -1629,7 +1842,6 @@ $("#resumeBtn").onclick = () => {
   const timeouts = $$("#pausedTimeouts input").map(t => Math.max(1, +t.value || 1) * 60);
   cmd("resume", {message: msg !== orig ? msg : null, notes, timeouts});
 };
-$("#showTabRunBtn").onclick = () => cmd("show_tab");
 $("#revertHandoff").onclick = () => { $("#pendingMsg").value = $("#pendingMsg").dataset.orig || ""; };
 $("#revertNotes").onclick = () => {
   const st = current.status || {};
@@ -1643,6 +1855,39 @@ $("#endPausedBtn").onclick = async () => await ask(END_CONFIRM, "End run") && cm
 $$("[data-end]").forEach(b => b.onclick = async () => await ask(END_CONFIRM, "End run") && cmd("end"));
 $("#showTabBtn").onclick = () => cmd("show_tab");
 $("#showTabReadBtn").onclick = () => cmd("show_tab");
+function requestPeek() {
+  if (!current.run) return;
+  peekPending = true;
+  $("#peekStatus").textContent = "Capturing screenshot…";
+  peekModal.open();
+  cmd("peek");
+}
+function openEmbeddedLiveView(r) {
+  liveViewPoppedOut = false;
+  $("#liveViewFrame").src = r.url;
+  $("#liveViewPopout").href = r.url;
+  $("#liveViewInfo").textContent = r.display ? `Display ${r.display}` : "";
+  $("#liveViewNativeBtn").classList.toggle("hidden", !r.can_native);
+  liveViewModal.open();
+}
+async function attachVirtualDisplay(mode = "auto") {
+  const reqMode = typeof mode === "string" ? mode : "auto";
+  try {
+    const r = await api("/api/attach-display", {mode: reqMode});
+    if (r.mode === "novnc" && r.url) {
+      openEmbeddedLiveView(r);
+      return;
+    }
+    toast(`Opened live window for virtual display ${r.display}. Close the window anytime — Chrome keeps running.`, null);
+  } catch (e) { tell(e.message); }
+}
+$("#headerPeekBtn").onclick = requestPeek;
+$("#peekSendBtn").onclick = requestPeek;
+$("#peekFailBtn").onclick = requestPeek;
+$("#peekRefreshBtn").onclick = requestPeek;
+$("#attachSendBtn").onclick = () => attachVirtualDisplay();
+$("#attachFailBtn").onclick = () => attachVirtualDisplay();
+$("#peekAttachBtn").onclick = () => attachVirtualDisplay();
 $("#readNowBtn").onclick = () => cmd("read_now");
 $("#usePastedBtn").onclick = () => {
   const txt = $("#pastedReply").value;
@@ -1704,6 +1949,7 @@ async function poll() {
   try {
     const s = await api("/api/state");
     FILL_INS = s.fill_ins || FILL_INS;
+    if (s.capabilities) { CAPS = s.capabilities; refreshCapabilities(); }
     current = s;
     if (s.run) await ensureLabels(s.run);
     drawRun();
@@ -1802,6 +2048,7 @@ async function openRun(id) {
   try {
     const [s, st] = await Promise.all([api("/api/state"), api("/api/stats").catch(() => ({sites: {}}))]);
     FILL_INS = s.fill_ins || FILL_INS;
+    if (s.capabilities) { CAPS = s.capabilities; refreshCapabilities(); }
     STATS = st.sites || {};
     SUGG = st.suggestions || SUGG;
     fillBrowser({});

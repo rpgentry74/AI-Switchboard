@@ -1171,6 +1171,57 @@ class AdapterSite:
                 continue
         return 0
 
+    _LAST_TURN_SIG_JS = r"""(selectors) => {
+      for (const sel of selectors) {
+        let els = [];
+        try { els = Array.from(document.querySelectorAll(sel)); } catch { continue; }
+        if (!els.length) continue;
+        const last = els[els.length - 1];
+        const key = last.getAttribute("data-turn-key")
+          || last.getAttribute("data-testid")
+          || last.getAttribute("data-message-id")
+          || last.id
+          || "";
+        const txt = (last.innerText || last.textContent || "").trim().replace(/\s+/g, " ");
+        return `${sel}|${els.length}|${key}|${txt.slice(0, 120)}`;
+      }
+      return null;
+    }"""
+
+    def send_snapshot(self, page):
+        """Capture turn count, last-turn signature, and latest reply state before/after sending."""
+        selectors = list(self.spec.get("turn_selectors", [])) + list(self.spec["response_selectors"])
+        last_turn = None
+        try:
+            last_turn = page.evaluate(self._LAST_TURN_SIG_JS, selectors)
+        except Exception:
+            last_turn = None
+        snap = self._response_snapshot(page)
+        return {
+            "count": self.count(page),
+            "reply_key": self._snapshot_key(snap),
+            "reply_text": str(snap.get("text") or ""),
+            "last_turn": last_turn,
+        }
+
+    def confirm_sent(self, page, before):
+        """Confirm a submitted message appeared, even if DOM virtualization caps turn count."""
+        if not isinstance(before, dict):
+            return self.count(page) > before
+        if self._is_thinking(page):
+            return True
+        now = self.send_snapshot(page)
+        if now["count"] > before.get("count", 0):
+            return True
+        if (before.get("last_turn") is not None and now.get("last_turn") is not None
+                and now.get("last_turn") != before.get("last_turn")):
+            return True
+        if now.get("reply_key") is not None and now.get("reply_key") != before.get("reply_key"):
+            return True
+        if now.get("reply_text") and now.get("reply_text") != before.get("reply_text"):
+            return True
+        return False
+
     def activity(self, page):
         snap = self._response_snapshot(page)
         return int(snap.get("count") or 0) * 1_000_000 + len(str(snap.get("text") or ""))
@@ -1327,6 +1378,16 @@ class SiteRouter:
 
     def count(self, page):
         return self._select(page).count(page)
+
+    def send_snapshot(self, page):
+        sel = self._select(page)
+        return sel.send_snapshot(page) if hasattr(sel, "send_snapshot") else sel.count(page)
+
+    def confirm_sent(self, page, before):
+        sel = self._select(page)
+        if hasattr(sel, "confirm_sent"):
+            return sel.confirm_sent(page, before)
+        return sel.count(page) > before
 
     def activity(self, page):
         return self._select(page).activity(page)

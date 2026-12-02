@@ -16,14 +16,19 @@ CHROME_PROFILE = "Default"
 
 
 @contextmanager
-def open_browser(conversation):
+def open_browser(conversation, front=True, window_size=None):
+
+    launch_args = [f"--profile-directory={CHROME_PROFILE}"]
+    if window_size:
+        w, h = window_size
+        launch_args.extend(["--window-position=0,0", f"--window-size={int(w)},{int(h)}"])
 
     with sync_playwright() as patchright:
 
         context = patchright.chromium.launch_persistent_context(
             user_data_dir=USER_DATA_DIR,
             executable_path=CHROME,
-            args=[f"--profile-directory={CHROME_PROFILE}"],
+            args=launch_args,
             headless=False,
             no_viewport=True,
             chromium_sandbox=True,
@@ -41,6 +46,19 @@ def open_browser(conversation):
                 else context.new_page()
             )
 
+            if window_size:
+                w, h = window_size
+                try:
+                    cdp = context.new_cdp_session(page)
+                    wid = cdp.send("Browser.getWindowForTarget")["windowId"]
+                    cdp.send("Browser.setWindowBounds", {
+                        "windowId": wid,
+                        "bounds": {"left": 0, "top": 0, "width": int(w), "height": int(h), "windowState": "normal"},
+                    })
+                    cdp.detach()
+                except Exception:
+                    pass
+
             print(f"Opening: {conversation}")
 
             page.goto(
@@ -49,7 +67,8 @@ def open_browser(conversation):
                 timeout=60000,
             )
 
-            page.bring_to_front()
+            if front:
+                page.bring_to_front()
 
             yield context, page
 

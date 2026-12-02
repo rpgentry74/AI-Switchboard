@@ -8,11 +8,13 @@ Standard library only.
 """
 
 import argparse
+import atexit
 import json
 import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -37,11 +39,114 @@ PROFILE_DIR = os.environ.get(
 CHROME_BIN = os.environ.get("SWITCHBOARD_CHROME", "/usr/bin/google-chrome")
 CHROME_PROFILE = "Default"
 COMMANDS = {"resume", "end", "resend", "was_sent", "read_now", "retry_read",
-            "paste_reply", "skip", "show_tab", "check_again", "start_anyway"}
+            "paste_reply", "skip", "show_tab", "peek", "check_again", "start_anyway"}
 PRESETS_DIR = BASE_DIR / "presets"
+NOVNC_WEB = Path("/usr/share/novnc")
 
 lock = threading.Lock()
 active = {"proc": None, "dir": None}
+viewer = {"display": None, "vnc_proc": None, "ws_proc": None, "vnc_port": None, "ws_port": None}
+
+
+def detect_capabilities():
+    """Return available virtual display / live viewer backends on this machine."""
+    xvfb = bool(shutil.which("Xvfb"))
+    x11vnc = bool(shutil.which("x11vnc"))
+    novnc = bool(shutil.which("websockify")) and (NOVNC_WEB / "vnc.html").is_file()
+    vncviewer = bool(shutil.which("vncviewer") or shutil.which("tigervncviewer"))
+    xpra = bool(shutil.which("xpra"))
+    live_mode = (
+        "vncviewer" if (x11vnc and vncviewer) else
+        "novnc" if (x11vnc and novnc) else
+        "xpra" if (xpra and not x11vnc) else
+        None
+    )
+    return {
+        "xvfb": xvfb,
+        "x11vnc": x11vnc,
+        "novnc": novnc,
+        "vncviewer": vncviewer,
+        "xpra": xpra,
+        "live_mode": live_mode,
+    }
+
+
+def _find_free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _wait_tcp_port(port, proc, timeout=4.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.15):
+                return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def _terminate_proc(p):
+    if p is None or p.poll() is not None:
+        return
+    try:
+        p.terminate()
+        p.wait(timeout=2)
+    except Exception:
+        try:
+            p.kill()
+            p.wait(timeout=1)
+        except Exception:
+            pass
+
+
+def stop_viewer():
+    """Stop any temporary x11vnc / websockify proxy processes."""
+    _terminate_proc(viewer.get("ws_proc"))
+    _terminate_proc(viewer.get("vnc_proc"))
+    for k in viewer:
+        viewer[k] = None
+
+
+atexit.register(stop_viewer)
+
+
+def _ensure_x11vnc(disp):
+    """Ensure a localhost-only x11vnc server is running for `disp`; return (port, err)."""
+    if (viewer.get("display") == disp
+            and viewer.get("vnc_proc") is not None
+            and viewer["vnc_proc"].poll() is None):
+        return viewer["vnc_port"], None
+    stop_viewer()
+    x11vnc = shutil.which("x11vnc")
+    if not x11vnc:
+        return None, "x11vnc is not installed (sudo apt install x11vnc)."
+    vnc_port = _find_free_port()
+    proc = subprocess.Popen(
+        [
+            x11vnc, "-display", disp,
+            "-listen", "127.0.0.1", "-localhost",
+            "-rfbport", str(vnc_port),
+            "-nopw", "-shared", "-forever",
+            "-noxdamage", "-wait", "10", "-defer", "10", "-quiet",
+        ],
+        cwd=BASE_DIR,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    if not _wait_tcp_port(vnc_port, proc, 4.0):
+        _terminate_proc(proc)
+        return None, f"x11vnc failed to start on display {disp}."
+    viewer["display"] = disp
+    viewer["vnc_proc"] = proc
+    viewer["vnc_port"] = vnc_port
+    return vnc_port, None
 
 
 # ----- helpers ---------------------------------------------------------
@@ -418,6 +523,7 @@ def start(body):
             active["proc"] = None
 
         close_orphaned_finished_browsers()
+        stop_viewer()
 
         if list_relay_pids():
             return 409, {
@@ -546,6 +652,8 @@ def set_rounds(body):
 
 
 def close_browser():
+    with lock:
+        stop_viewer()
     proc = active["proc"]
     if proc is not None and proc.poll() is None:
         try:
@@ -567,6 +675,21 @@ def open_browser():
     """Launch the dedicated Switchboard Chrome profile on port 9222."""
     with lock:
         reconcile_stale_runs()
+        d = active["dir"]
+        st = read_json(d / "status.json", {}) if d else {}
+        if st.get("virtual_display") and (process_alive() or st.get("browser_open")):
+            caps = detect_capabilities()
+            backend = st.get("virtual_backend")
+            if ((backend == "xpra" and caps["xpra"])
+                    or (backend == "xvfb" and caps["x11vnc"] and (caps["novnc"] or caps["vncviewer"]))):
+                code, res = _attach_display_locked()
+                if code == 200:
+                    return 200, {**res, "attached_virtual": True}
+                return code, res
+            return 409, {
+                "error": "This run is using a virtual display without a live viewer installed. "
+                         "Use Peek in the top bar, or run: sudo apt install tigervnc-viewer"
+            }
         chrome = shutil.which(CHROME_BIN) or (CHROME_BIN if os.path.isfile(CHROME_BIN) else None)
         if not chrome:
             return 500, {
@@ -575,7 +698,7 @@ def open_browser():
         if process_alive() and not has_connect_chrome():
             return 409, {
                 "error": "A relay run is currently active in Launch mode. "
-                         "Wait for it to finish, or use Show tab on the Run tab."
+                         "Wait for it to finish, or use Show tab / Peek in the top bar."
             }
         was_running = bool(list_profile_chrome_pids(include_connect=True))
         was_connect = has_connect_chrome()
@@ -609,8 +732,126 @@ def open_browser():
         }
 
 
+def _attach_display_locked(body=None):
+    """Attach an interactive live viewer (noVNC / vncviewer / xpra) to the virtual display."""
+    d = active["dir"]
+    st = read_json(d / "status.json", {}) if d else {}
+    disp = st.get("virtual_display")
+    backend = st.get("virtual_backend")
+    if not disp or not (process_alive() or st.get("browser_open")):
+        return 400, {"error": "No active run is using a virtual display."}
+    if backend == "xpra":
+        xpra = shutil.which("xpra")
+        if not xpra:
+            return 500, {"error": "xpra is not installed."}
+        cmd = [
+            xpra, "attach", disp,
+            "--opengl=no",
+            "--notifications=no",
+            "--bell=no",
+            "--speaker=no",
+            "--microphone=no",
+            "--printing=no",
+            "--tray=no",
+            "--system-tray=no",
+        ]
+        proc = subprocess.Popen(
+            cmd,
+            cwd=BASE_DIR,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        time.sleep(0.25)
+        rc = proc.poll()
+        if rc is not None and rc != 0:
+            return 500, {"error": f"xpra attach exited immediately (code {rc})."}
+        return 200, {"ok": True, "mode": "xpra", "display": disp}
+
+    if backend == "xvfb":
+        caps = detect_capabilities()
+        mode = (body or {}).get("mode") or "auto"
+        use_vncviewer = (mode == "vncviewer") or (mode == "auto" and caps["vncviewer"])
+        use_novnc = (mode == "novnc") or (mode == "auto" and not use_vncviewer and caps["novnc"])
+        if use_novnc:
+            if not caps["novnc"]:
+                return 400, {"error": "Embedded viewer needs noVNC and websockify. Run: sudo apt install novnc websockify"}
+            vnc_port, err = _ensure_x11vnc(disp)
+            if err:
+                return 500, {"error": err}
+            if viewer.get("ws_proc") is not None and viewer["ws_proc"].poll() is None and viewer.get("display") == disp:
+                ws_port = viewer["ws_port"]
+            else:
+                _terminate_proc(viewer.get("ws_proc"))
+                ws_port = _find_free_port()
+                ws_proc = subprocess.Popen(
+                    [
+                        shutil.which("websockify"),
+                        "--web", str(NOVNC_WEB),
+                        f"127.0.0.1:{ws_port}",
+                        f"127.0.0.1:{vnc_port}",
+                    ],
+                    cwd=BASE_DIR,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                if not _wait_tcp_port(ws_port, ws_proc, 4.0):
+                    _terminate_proc(ws_proc)
+                    return 500, {"error": "websockify failed to start."}
+                viewer["ws_proc"] = ws_proc
+                viewer["ws_port"] = ws_port
+            return 200, {
+                "ok": True,
+                "mode": "novnc",
+                "display": disp,
+                "url": f"http://127.0.0.1:{ws_port}/vnc.html?autoconnect=true&resize=scale&path=websockify",
+                "can_native": caps["vncviewer"],
+            }
+        if use_vncviewer:
+            vnc_bin = shutil.which("vncviewer") or shutil.which("tigervncviewer")
+            if not vnc_bin:
+                return 400, {"error": "Native viewer needs tigervnc-viewer. Run: sudo apt install tigervnc-viewer"}
+            vnc_port, err = _ensure_x11vnc(disp)
+            if err:
+                return 500, {"error": err}
+            proc = subprocess.Popen(
+                [vnc_bin, f"127.0.0.1::{vnc_port}"],
+                cwd=BASE_DIR,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            time.sleep(0.25)
+            rc = proc.poll()
+            if rc is not None and rc != 0:
+                return 500, {"error": f"vncviewer exited immediately (code {rc})."}
+            return 200, {"ok": True, "mode": "vncviewer", "display": disp}
+        return 400, {
+            "error": "No live viewer is installed yet. Run: sudo apt install tigervnc-viewer "
+                     "(for a native window) or sudo apt install novnc websockify (for embedded Firefox view)."
+        }
+
+    return 400, {"error": f"Unsupported virtual display backend: {backend}"}
+
+
+def attach_display(body=None):
+    with lock:
+        return _attach_display_locked(body)
+
+
+def detach_display():
+    with lock:
+        stop_viewer()
+        return 200, {"ok": True}
+
+
 def cleanup(body=None):
     with lock:
+        stop_viewer()
         closed_relays = 0
         proc = active["proc"]
         if proc is not None and proc.poll() is None:
@@ -634,6 +875,14 @@ def cleanup(body=None):
         include_connect = bool((body or {}).get("include_connect_chrome", True))
         chrome_pids = list_profile_chrome_pids(include_connect=include_connect)
         closed_chrome = terminate_pids(chrome_pids, timeout=5.0)
+
+        st = active_status()
+        disp = st.get("virtual_display")
+        if disp and st.get("virtual_backend") == "xpra" and shutil.which("xpra"):
+            try:
+                subprocess.run(["xpra", "stop", disp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            except Exception:
+                pass
 
         reconcile_stale_runs()
         return 200, {
@@ -672,6 +921,7 @@ def state():
         "server_time": engine.now(),
         "last": read_json(LAST_FILE, None),
         "fill_ins": engine.FILL_INS,
+        "capabilities": detect_capabilities(),
     }
 
 
@@ -725,6 +975,13 @@ def transcript_text(run_id):
     return 200, {"text": text, "size": len(text)}
 
 
+def peek_image(run_id):
+    d = run_dir_for(run_id)
+    if not d or not (d / "peek.png").is_file():
+        return 404, {"error": "No screenshot yet."}
+    return 200, (d / "peek.png").read_bytes(), "image/png"
+
+
 def stats():
     summary = engine.summarize_stats(engine.history_stats())
     suggestions = {}
@@ -732,7 +989,8 @@ def stats():
         secs, source = engine.suggest_timeout(site, summary)
         suggestions[site] = {"seconds": secs, "source": source}
     return 200, {"sites": summary, "suggestions": suggestions,
-                 "browser_defaults": engine.BROWSER_DEFAULTS}
+                 "browser_defaults": engine.BROWSER_DEFAULTS,
+                 "capabilities": detect_capabilities()}
 
 
 # ----- presets: named, saved settings -----------------------------------
@@ -836,6 +1094,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/log": lambda: log_text(q.get("run"), int(q.get("offset", 0) or 0)),
             "/api/code": lambda: code_file(q.get("run"), q.get("file")),
             "/api/transcript": lambda: transcript_text(q.get("run")),
+            "/api/peek": lambda: peek_image(q.get("run")),
             "/api/stats": lambda: stats(),
             "/api/presets": lambda: list_presets(),
             "/api/preset": lambda: load_preset(q.get("id")),
@@ -874,6 +1133,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/rounds": lambda: set_rounds(body),
             "/api/close": lambda: close_browser(),
             "/api/open-browser": lambda: open_browser(),
+            "/api/attach-display": lambda: attach_display(body),
+            "/api/detach-display": lambda: detach_display(),
             "/api/cleanup": lambda: cleanup(body),
             "/api/presets/save": lambda: save_preset(body),
             "/api/presets/delete": lambda: delete_preset(body),
