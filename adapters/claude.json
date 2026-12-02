@@ -7,7 +7,7 @@
   "example": "https://claude.ai/chat/...",
   "proven": false,
   "input_strategy": "insert",
-  "done_delay_s": 4.0,
+  "done_delay_s": 6.0,
   "input_selectors": [
     ".ProseMirror[contenteditable=\"true\"]",
     "[contenteditable=\"true\"].ProseMirror",
@@ -36,6 +36,7 @@
   ],
   "thinking_detectors": [
     "[data-is-streaming=\"true\"]",
+    "[data-cds=\"TurnStatus\"][data-state]:not([data-state=\"done\"])",
     "button[aria-label=\"Stop Response\"]",
     "button[aria-label=\"Stop response\"]",
     "button[aria-label=\"Stop\"]"

@@ -6,496 +6,840 @@
 <title>AI Switchboard</title>
 <style>
 :root {
-  --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #5f6878; --line: #dfe3ea;
-  --accent: #2f6fde; --sent: #b45309; --sent-bg: #fff4e5; --nots: #2e7d4f; --nots-bg: #e8f5ee;
-  --warn-bg: #fff1f0; --warn: #b42318; --code: #f0f2f5; --ok: #2e7d4f;
+  --bg: #f3f5f8;
+  --panel: #ffffff;
+  --input: #ffffff;
+  --text: #111827;
+  --muted: #475569;
+  --line: #cbd5e1;
+  --line-control: #6b7280;
+  --accent: #1d4ed8;
+  --accent-btn: #1d4ed8;
+  --accent-btn-text: #ffffff;
+  --sent: #9a3f00;
+  --sent-bg: #fff3e0;
+  --warn: #b42318;
+  --warn-bg: #fef2f2;
+  --ok: #166534;
+  --ok-bg: #e8f5ee;
+  --code: #f1f5f9;
+  --focus: #1d4ed8;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14171c; --panel: #1c2027; --text: #e6e9ef; --muted: #9aa3b2; --line: #2d333d;
-    --accent: #6b9cff; --sent: #f4a54a; --sent-bg: #2e2416; --nots: #6fcf97; --nots-bg: #16291f;
-    --warn-bg: #2d1717; --warn: #ff8a80; --code: #11141a; --ok: #6fcf97;
+    --bg: #0e1116;
+    --panel: #161b22;
+    --input: #0b0e14;
+    --text: #f3f6fa;
+    --muted: #c2cbd6;
+    --line: #3b4656;
+    --line-control: #6e7c91;
+    --accent: #7db2ff;
+    --accent-btn: #2b6be6;
+    --accent-btn-text: #ffffff;
+    --sent: #ffb866;
+    --sent-bg: #33220f;
+    --warn: #ff8f87;
+    --warn-bg: #3b1719;
+    --ok: #6fe3a1;
+    --ok-bg: #113021;
+    --code: #0a0d12;
+    --focus: #93c5fd;
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-    --bg: #14171c; --panel: #1c2027; --text: #e6e9ef; --muted: #9aa3b2; --line: #2d333d;
-    --accent: #6b9cff; --sent: #f4a54a; --sent-bg: #2e2416; --nots: #6fcf97; --nots-bg: #16291f;
-    --warn-bg: #2d1717; --warn: #ff8a80; --code: #11141a; --ok: #6fcf97;
+  --bg: #0e1116;
+  --panel: #161b22;
+  --input: #0b0e14;
+  --text: #f3f6fa;
+  --muted: #c2cbd6;
+  --line: #3b4656;
+  --line-control: #6e7c91;
+  --accent: #7db2ff;
+  --accent-btn: #2b6be6;
+  --accent-btn-text: #ffffff;
+  --sent: #ffb866;
+  --sent-bg: #33220f;
+  --warn: #ff8f87;
+  --warn-bg: #3b1719;
+  --ok: #6fe3a1;
+  --ok-bg: #113021;
+  --code: #0a0d12;
+  --focus: #93c5fd;
+  color-scheme: dark;
 }
-:root { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
-header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
-header h1 { font-size: 17px; margin: 0; }
-nav button, .subnav button { background: none; border: 0; padding: 6px 10px; color: var(--muted); font-weight: 600; cursor: pointer; border-radius: 6px; font-size: 14px; }
-nav button.on, .subnav button.on { color: var(--accent); background: var(--bg); }
-.subnav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-.subnav button.on { background: var(--panel); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 6px 6px 0 0; }
-.dot { display: inline-block; min-width: 8px; height: 8px; border-radius: 99px; background: var(--warn); margin-left: 6px; vertical-align: middle; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; left: -9999px; top: 8px; z-index: 100;
+  background: var(--accent-btn); color: var(--accent-btn-text);
+  padding: 8px 14px; border-radius: 7px; font-weight: 700; text-decoration: none;
+}
+.skip-link:focus { left: 12px; }
+
+header {
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 10; flex-wrap: wrap;
+}
+header h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+nav { display: flex; gap: 4px; align-items: center; }
+nav button {
+  background: none; border: 1px solid transparent; padding: 6px 11px;
+  color: var(--muted); font-weight: 600; cursor: pointer; border-radius: 7px; font-size: 14px;
+}
+nav button:hover { color: var(--text); border-color: var(--line); }
+nav button[aria-current="page"] { color: var(--accent); background: var(--bg); border-color: var(--line); }
+
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#pill {
+  font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line-control); cursor: pointer;
+}
+#pill:hover { border-color: var(--accent); }
+.mode-badge {
+  font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px;
+  background: var(--sent-bg); color: var(--sent); border: 1px solid var(--sent);
+}
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; background: var(--warn); margin-left: 6px; vertical-align: middle; }
 .dot.ok { background: var(--ok); }
-.theme { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
-.theme button { background: none; border: 0; padding: 4px 9px; font-size: 12.5px; color: var(--muted); cursor: pointer; font-weight: 600; }
-.theme button.on { background: var(--accent); color: #fff; }
-#pill { margin-left: auto; font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--bg); color: var(--muted); }
-main { max-width: 1200px; margin: 0 auto; padding: 16px 16px 90px; }
+.theme { display: inline-flex; border: 1px solid var(--line-control); border-radius: 7px; overflow: hidden; }
+.theme button { background: var(--panel); border: 0; padding: 5px 9px; font-size: 12.5px; color: var(--muted); cursor: pointer; font-weight: 600; }
+.theme button:hover { color: var(--text); }
+.theme button[aria-pressed="true"] { background: var(--accent-btn); color: var(--accent-btn-text); }
+
+main { max-width: 1200px; margin: 0 auto; padding: 14px 16px 96px; }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
-section > h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+section > h2 { font-size: 15.5px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.runsgrid { display: grid; grid-template-columns: 280px 1fr; gap: 14px; }
-.rungrid { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; align-items: start; }
-@media (max-width: 860px) { .grid2, .runsgrid, .rungrid { grid-template-columns: 1fr; } }
-.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
-.card h3 { margin: 0 0 8px; font-size: 14px; }
+.runsgrid { display: grid; grid-template-columns: 280px 1fr; gap: 14px; align-items: start; }
+.pos-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: start; }
+.swap-col { display: flex; align-items: center; justify-content: center; padding-top: 38px; }
+@media (max-width: 900px) {
+  .pos-grid { grid-template-columns: 1fr; }
+  .swap-col { padding-top: 0; }
+}
+@media (max-width: 860px) { .grid2, .runsgrid { grid-template-columns: 1fr; } }
+
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel); }
+.card h3 { margin: 0 0 10px; font-size: 14.5px; }
 .site { font-weight: 600; color: var(--accent); }
+.site.bad { color: var(--warn); }
 .field { margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
 .field > label, .lbl { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 4px; flex-wrap: wrap; }
-.help { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-input[type=text], input[type=number], textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.help { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.typical { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+input[type=text], input[type=number], textarea, select {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line-control); border-radius: 6px;
+  background: var(--input); color: var(--text); font: inherit;
+}
 textarea { min-height: 70px; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
-textarea.sent, input.sent { border-color: var(--sent); }
-textarea:disabled { opacity: .55; }
-input[type=number] { width: 110px; }
-.badge { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; letter-spacing: .02em; }
-.badge.sent { color: var(--sent); background: var(--sent-bg); }
-.badge.nots { color: var(--nots); background: var(--nots-bg); }
+textarea.sent, input.sent { border: 2px solid var(--sent); }
+textarea:disabled { opacity: .6; cursor: not-allowed; }
+input[type=number] { width: 96px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent-btn); width: 16px; height: 16px; cursor: pointer; }
+
+.badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; letter-spacing: .02em; }
+.badge.sent { color: var(--sent); background: var(--sent-bg); border: 1px solid var(--sent); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.opts label { font-weight: 400; display: inline-flex; gap: 5px; align-items: center; margin-right: 14px; }
-button.btn { padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; font-size: 14px; }
-button.btn:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-button.danger { color: var(--warn); }
-button.small { padding: 2px 9px; font-size: 12.5px; }
-button:disabled { opacity: .45; cursor: default; }
-.chips button { font: 12px ui-monospace, monospace; padding: 2px 7px; margin: 3px 4px 0 0; border: 1px dashed var(--sent); color: var(--sent); background: none; border-radius: 5px; cursor: pointer; }
-.swap { text-align: center; margin: 4px 0 10px; }
-.files div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.opts label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; cursor: pointer; }
+
+button.btn, summary.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 7px 13px; border-radius: 7px; border: 1px solid var(--line-control);
+  background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; font-size: 13.5px;
+  list-style: none; user-select: none;
+}
+summary.btn::-webkit-details-marker { display: none; }
+button.btn:hover:not(:disabled), summary.btn:hover { border-color: var(--accent); color: var(--accent); }
+button.primary { background: var(--accent-btn); color: var(--accent-btn-text); border-color: var(--accent-btn); }
+button.primary:hover:not(:disabled) { opacity: .92; color: var(--accent-btn-text); border-color: var(--accent-btn); }
+button.danger { color: var(--warn); border-color: var(--warn); }
+button.danger:hover:not(:disabled) { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+button.small, summary.small { padding: 4px 10px; font-size: 12.5px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+
+.chips { margin-top: 4px; }
+.chips button {
+  font: 12px ui-monospace, monospace; padding: 2px 8px; margin: 3px 4px 0 0;
+  border: 1px dashed var(--sent); color: var(--sent); background: var(--panel);
+  border-radius: 5px; cursor: pointer;
+}
+.chips button:hover { background: var(--sent-bg); }
+
+.presets {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 14px; margin-bottom: 12px;
+}
+.presets select { width: auto; min-width: 190px; }
+.presets .inline-label { font-weight: 600; }
+.sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+
+details.menu { position: relative; }
+details.menu > div.menu-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 15; min-width: 230px;
+  background: var(--panel); border: 1px solid var(--line-control); border-radius: 8px;
+  padding: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  display: flex; flex-direction: column; gap: 4px;
+}
+details.menu > div.menu-pop button { width: 100%; justify-content: flex-start; text-align: left; }
+details.menu > div.menu-pop hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+
+.basics-bar {
+  display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 14px; margin-bottom: 14px;
+}
+.basics-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.basics-item label { font-weight: 600; white-space: nowrap; }
+.basics-item input[type=text] { width: 220px; }
+
+details.card-extra {
+  margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px;
+}
+details.card-extra > summary {
+  cursor: pointer; font-weight: 600; color: var(--text); padding: 4px 0;
+  display: flex; align-items: center; gap: 8px;
+}
+details.card-extra > summary:hover { color: var(--accent); }
+details.card-extra .extra-body { margin-top: 10px; }
+
+details.panel-details {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  margin-bottom: 14px; overflow: hidden;
+}
+details.panel-details > summary {
+  cursor: pointer; padding: 12px 16px; font-weight: 700; font-size: 15px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+details.panel-details > summary:hover { color: var(--accent); }
+details.panel-details > .panel-body { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
+
+.files div { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .msg { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; overflow: hidden; }
-.msg .head { padding: 6px 10px; background: var(--bg); font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+.msg .head {
+  padding: 6px 10px; background: var(--bg); font-size: 12.5px; color: var(--muted);
+  display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center;
+}
 .msg .head b { color: var(--text); }
-.msg.you { border-color: var(--sent); }
+.msg.you { border: 2px solid var(--sent); }
 .msg.skip { border-style: dashed; }
-.msg pre, pre.log { margin: 0; padding: 10px; white-space: pre-wrap; word-break: break-word; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--code); max-height: 420px; overflow: auto; }
-pre.log { max-height: 520px; border-radius: 8px; }
-#liveTranscript { max-height: 70vh; overflow: auto; }
-.banner { padding: 10px 12px; border-radius: 8px; background: var(--bg); margin-bottom: 10px; }
-.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.msg pre, pre.log {
+  margin: 0; padding: 10px; white-space: pre-wrap; word-break: break-word;
+  font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--code); max-height: 460px; overflow: auto;
+}
+pre.log { max-height: 420px; border-radius: 8px; border: 1px solid var(--line); }
+#liveTranscript { max-height: 68vh; overflow: auto; }
+
+.banner { padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); margin-bottom: 10px; }
+.banner.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
 .banner b { font-size: 15px; }
-.problems { color: var(--warn); }
+.problems { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
 .hidden { display: none !important; }
-.runlist button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 14px; }
-.runlist button:hover, .runlist button.on { background: var(--bg); }
-.small { font-size: 12px; color: var(--muted); }
-.ev { font-size: 12.5px; color: var(--muted); margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); }
+
+.runlist button {
+  display: block; width: 100%; text-align: left; padding: 9px 11px;
+  border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 14px;
+}
+.runlist button:hover { background: var(--bg); }
+.runlist button[aria-current="true"] { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
+.small { font-size: 12.5px; color: var(--muted); }
+.ev { font-size: 13px; color: var(--muted); margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line-control); }
 .ev.bad { border-color: var(--warn); color: var(--warn); }
 .ev.you { border-color: var(--sent); color: var(--sent); }
-details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 4px 10px; }
+details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 6px 10px; }
+
 .statchips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.chip { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 200px; }
-.chip b { display: block; font-size: 13px; }
+.chip { border: 1px solid var(--line-control); border-radius: 8px; padding: 7px 11px; min-width: 210px; background: var(--panel); }
+.chip b { display: block; font-size: 13.5px; }
 .chip span { font-size: 12.5px; color: var(--muted); }
-.chip.active { border-color: var(--accent); }
+.chip.active { border-color: var(--accent); border-width: 2px; }
 .chip.active span { color: var(--accent); }
-.chip.need { border-color: var(--warn); }
+.chip.need { border-color: var(--warn); border-width: 2px; }
 .chip.need span { color: var(--warn); }
-.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px; z-index: 6; }
+
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px; z-index: 9; }
 .bar .inner { max-width: 1200px; margin: 0 auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.typical { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-.presets select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; min-width: 180px; }
-.opt { border-top: 1px solid var(--line); padding: 10px 0; display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
+#barSummary.has-problems { color: var(--warn); font-weight: 600; }
+
+.opt { border-top: 1px solid var(--line); padding: 11px 0; display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
 .opt:first-of-type { border-top: 0; }
 @media (max-width: 860px) { .opt { grid-template-columns: 1fr; } }
 .opt .name { font-weight: 600; }
-.tag { font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 99px; margin-left: 4px; }
-.tag.proven { color: var(--nots); background: var(--nots-bg); }
+.tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; margin-left: 4px; }
+.tag.proven { color: var(--ok); background: var(--ok-bg); border: 1px solid var(--ok); }
 .tag.new { color: var(--accent); border: 1px solid var(--accent); }
-.warnbox { color: var(--sent); background: var(--sent-bg); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+.warnbox { color: var(--sent); background: var(--sent-bg); border: 1px solid var(--sent); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
 .tinput { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.tinput input[type=number] { width: 90px; }
-.sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
-#modalBack { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; }
-#modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; max-width: 560px; width: 100%; padding: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+
+.housekeeping {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+}
+.housekeeping .note { margin-right: auto; }
+
+.modal-back {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .6); z-index: 30;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-card {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line-control);
+  border-radius: 12px; max-width: 560px; width: 100%; padding: 18px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45); max-height: 88vh; display: flex; flex-direction: column;
+}
+.modal-card.wide { max-width: 840px; }
+.modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.modal-head h2 { margin: 0; font-size: 16.5px; }
+.modal-body { overflow: auto; padding-right: 2px; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #modalText { white-space: pre-wrap; margin-bottom: 14px; max-height: 60vh; overflow: auto; }
 #modalInput { margin-bottom: 14px; }
-#modal .row { justify-content: flex-end; }
-#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 70px; background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; z-index: 9; display: flex; gap: 12px; align-items: center; box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13.5px; }
-#toast button { background: none; border: 1px solid var(--bg); color: var(--bg); border-radius: 6px; padding: 2px 10px; font-weight: 700; cursor: pointer; }
+
+#toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 72px;
+  background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; z-index: 20;
+  display: flex; gap: 12px; align-items: center; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: 13.5px; font-weight: 500;
+}
+#toast button { background: none; border: 1px solid var(--bg); color: var(--bg); border-radius: 6px; padding: 3px 10px; font-weight: 700; cursor: pointer; }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#mainContent">Skip to main content</a>
+
 <header>
   <h1>AI Switchboard</h1>
-  <nav>
-    <button data-tab="setup" class="on" title="Configure conversations, prompt, run options, and browser settings">Setup</button>
-    <button data-tab="run" title="Watch the active relay, live transcript, and controls">Run</button>
-    <button data-tab="runs" title="Browse past runs, logs, transcripts, and saved code">Runs</button>
+  <nav aria-label="Main views">
+    <button type="button" data-tab="setup" aria-current="page">Setup</button>
+    <button type="button" data-tab="run">Run</button>
+    <button type="button" data-tab="runs">Runs</button>
   </nav>
-  <span id="pill">Idle</span>
-  <button class="btn small" type="button" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot></span></button>
-  <span class="theme" title="Page theme">
-    <button data-theme-choice="system">System</button><button data-theme-choice="light">Light</button><button data-theme-choice="dark">Dark</button>
-  </span>
+  <div class="header-right">
+    <button type="button" id="pill" aria-live="polite" title="Current relay status (click to open Run tab)">Idle</button>
+    <span id="modeBadge" class="mode-badge hidden" aria-live="polite"></span>
+    <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
+    <button class="btn small danger hidden" type="button" id="headerCleanupBtn" title="Stop lingering relay processes and close dedicated Chrome windows (browser_profiles/chrome)">Clean up</button>
+    <button class="btn small" type="button" id="settingsBtn" aria-haspopup="dialog" title="Configure Browser options and Test mode">Settings <span id="settingsTag" class="small"></span></button>
+    <div class="theme" role="group" aria-label="Color theme">
+      <button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
 </header>
 
-<main>
+<main id="mainContent" tabindex="-1">
 <!-- ============================ SETUP ============================ -->
 <div id="tab-setup">
-<div class="presets">
-  <b>Preset</b>
-  <select id="presetSel"><option value="">(choose a saved preset)</option></select>
-  <button class="btn small" id="presetLoad" title="Load the selected saved preset into Setup">Load</button>
-  <button class="btn small" id="presetSave" title="Save the current Setup settings as a reusable preset">Save current as&hellip;</button></button>
-  <button class="btn small danger" id="presetDel" title="Permanently delete the selected preset">Delete</button>
-  <span class="sep"></span>
-  <button class="btn small" id="loadLast" title="Settings from the last run you started">Load last</button>
-  <button class="btn small" id="resetOptions" title="Keep links, notes and prompt; put every setting back to default">Reset options</button>
-  <button class="btn small danger" id="clearAll" title="Everything blank, including links">Clear all</button>
-  <span class="small">Presets save every setting on these tabs (not sent anywhere).</span>
-</div>
-<div class="subnav" id="subnav">
-  <button data-sub="conv" class="on">1 · Conversations <span class="dot hidden" id="dot-conv"></span></button>
-  <button data-sub="prompt">2 · Prompt <span class="dot hidden" id="dot-prompt"></span></button>
-  <button data-sub="options">3 · Run options</button>
-  <button data-sub="browser">4 · Browser <span class="small" id="browserTag"></span></button>
-  <button data-sub="review">5 · Review &amp; start <span class="dot hidden" id="dot-review"></span></button>
-</div>
-
-<!-- 1 Conversations -->
-<div id="sub-conv">
-<section>
-  <h2>Conversations
-    <button class="btn small" type="button" data-open-browser style="margin-left:auto" title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links">Open browser<span class="dot ok hidden" data-browser-dot></span></button>
-  </h2>
-  <div class="help" style="margin:-4px 0 10px">Paste links to two <b>existing conversations</b> (not the site homepage). Click <b>Open browser</b> to launch the dedicated Switchboard Chrome profile if you need to browse chats or copy links. Start each chat with at least one message first so it has its own URL (e.g. <code>/c/...</code> or <code>/chat/...</code>). Settings stay with the <b>position</b>, and both positions can use the same AI in different chats.</div>
-  <div id="positions"></div>
-  <div class="row opts">
-    <label><input type="checkbox" id="sameSetup"> Same setup for both</label>
-    <label><input type="checkbox" id="sameNote"> Same handoff note for both</label>
-    <button class="btn small" id="clearTexts" style="margin-left:auto" title="Keep the links">Clear setups &amp; notes</button>
-    <span class="badge nots">Not sent</span>
-  </div>
-</section>
-</div>
-
-<!-- 2 Prompt -->
-<div id="sub-prompt" class="hidden">
-<section>
-  <h2>Opening prompt</h2>
-  <div class="field">
-    <label>Prompt <span class="badge sent">Sent to AI</span>
-      <button class="btn small" id="clearPrompt" style="margin-left:auto" title="Clear the opening prompt text">Clear prompt</button>
-      <button class="btn small" id="loadPrompt" title="Load text from a local file into the opening prompt">Load from file</button></label>
-    <textarea id="prompt" class="sent" style="min-height:220px"></textarea>
-    <div class="help" id="promptHelp">Sent to First as the first message of round 1.</div>
-  </div>
-  <div class="field">
-    <label>Included files <span class="badge sent">Sent to AI</span>
-      <button class="btn small" id="clearFiles" style="margin-left:auto" title="Remove all attached files from the opening prompt">Remove all files</button>
-      <button class="btn small" id="addFiles" title="Attach one or more local text files to the opening prompt">Add text files</button></label>
-    <div class="files" id="fileList"></div>
-    <div class="help">Each file's text is added to the opening prompt under a <code>--- file: name ---</code> header. Text files only for now.</div>
-  </div>
-  <input type="file" id="promptFile" class="hidden">
-  <input type="file" id="includeFiles" class="hidden" multiple>
-</section>
-</div>
-
-<!-- 3 Options -->
-<div id="sub-options" class="hidden">
-<section>
-  <h2>Turns <span class="badge nots">Not sent</span>
-    <button class="btn small" id="resetRunOptions" style="margin-left:auto" title="Rounds, note placement, pausing, stop phrase, saving and test mode back to defaults">Reset run options</button></h2>
-  <div class="grid2">
-    <div class="field"><label>Rounds</label>
-      <input type="number" id="rounds" min="1" value="1">
-      <div class="help">A round = every position speaks once, like everyone at the table getting a turn.</div>
-      <div class="typical" id="roundsResult"></div></div>
-    <div class="field"><label>Handoff note goes</label>
-      <div class="opts"><label><input type="radio" name="place" value="before" checked> Before the reply</label>
-      <label><input type="radio" name="place" value="after"> After the reply</label></div>
-      <div class="help">Rules tend to work best before; reminders like "end with your report" after.</div></div>
-  </div>
-</section>
-<section>
-  <h2>Pausing and stopping <span class="badge nots">Not sent</span></h2>
-  <div class="field"><label><input type="checkbox" id="pauseEvery"> Pause before every turn</label>
-    <div class="help">Stops at each handoff so you can read or edit it before it's sent.</div></div>
-  <div class="opt">
-    <div><div class="name">When rounds run out</div><div class="help">What happens after the last round completes without an early finish.</div></div>
-    <div>
-      <div class="opts" style="display:flex;flex-direction:column;gap:6px">
-        <label><input type="radio" name="onMaxRounds" value="stop" checked> <span><b>Stop after the last position</b> — Ends immediately after the final turn.</span></label>
-        <label><input type="radio" name="onMaxRounds" value="final_handoff"> <span><b>Final wrap-up with First</b> — Passes the final reply back to First for one closing turn so it isn't stranded.</span></label>
+  <div class="presets">
+    <label class="inline-label" for="presetSel">Preset</label>
+    <select id="presetSel"><option value="">(choose a saved preset)</option></select>
+    <button class="btn small" type="button" id="presetLoad" title="Load the selected saved preset into Setup">Load</button>
+    <button class="btn small" type="button" id="presetSave" title="Save the current Setup settings as a reusable preset">Save as&hellip;</button>
+    <button class="btn small" type="button" id="loadLast" title="Load settings from the last run you started">Load last</button>
+    <span class="sep" aria-hidden="true"></span>
+    <details class="menu" id="resetMenu">
+      <summary class="btn small">Reset &amp; manage &#9662;</summary>
+      <div class="menu-pop" role="group" aria-label="Reset and preset management">
+        <button class="btn small" type="button" id="resetOptions">Reset options to defaults</button>
+        <button class="btn small" type="button" id="clearTexts">Clear setups &amp; notes</button>
+        <button class="btn small danger" type="button" id="clearAll">Clear all fields (incl. links)</button>
+        <hr>
+        <button class="btn small danger" type="button" id="presetDel">Delete selected preset</button>
       </div>
-      <div id="finalHandoffBox" class="hidden" style="margin-top:8px">
-        <label style="font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:4px">Final wrap-up note <span class="badge sent">Sent to AI</span></label>
-        <textarea class="sent" id="finalHandoffNote" style="min-height:60px" placeholder="[FINAL TURN — max rounds reached. No further messages will be relayed. Acknowledge or summarize only; do not assign new work.]"></textarea>
-        <div class="help">Leave blank to use the standard closing note. Type to override; clear to restore default.</div>
-      </div>
+    </details>
+  </div>
+
+  <div class="basics-bar" aria-label="Run basics">
+    <div class="basics-item">
+      <label for="rounds">Rounds</label>
+      <input type="number" id="rounds" min="1" value="1" aria-describedby="roundsResult">
+      <span class="small" id="roundsResult" aria-live="polite"></span>
+    </div>
+    <div class="basics-item">
+      <label for="runName">Run name</label>
+      <input type="text" id="runName" placeholder="optional, e.g. code-review-1">
+    </div>
+    <div class="basics-item">
+      <label class="opts" style="font-weight:400"><input type="checkbox" id="pauseEvery"> Pause before every turn</label>
     </div>
   </div>
-  <div class="opt">
-    <div><div class="name">Early finish (stop signal)</div><div class="help">Let an AI end the relay early when the task is complete.</div></div>
-    <div>
-      <div class="opts" style="display:flex;flex-direction:column;gap:6px">
-        <label><input type="radio" name="stopMode" value="off" checked> <span><b>Off</b> — Run all rounds; nothing extra is sent.</span></label>
-        <label><input type="radio" name="stopMode" value="first"> <span><b>First only (supervisor)</b> — Only First can end the run early. If another position outputs the stop phrase, it's ignored and passed to First to accept or overrule.</span></label>
-        <label><input type="radio" name="stopMode" value="any"> <span><b>Any position</b> — Any AI can trigger early finish as soon as it outputs the stop phrase.</span></label>
+
+  <section aria-labelledby="h-conv">
+    <h2 id="h-conv">Conversations</h2>
+    <div class="help" style="margin:-4px 0 12px">Paste links to two <b>existing conversations</b> (not the site homepage). Use <b>Open browser</b> in the top bar if you need to browse chats or copy links. Start each chat with at least one message first so it has its own URL. Settings stay with the <b>position</b>.</div>
+    <div id="positions" class="pos-grid"></div>
+    <div class="row opts" style="margin-top:12px">
+      <label><input type="checkbox" id="sameSetup"> Same setup for both</label>
+      <label><input type="checkbox" id="sameNote"> Same handoff note for both</label>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-prompt">
+    <h2 id="h-prompt">Opening prompt <span class="badge sent">Sent to AI</span>
+      <button class="btn small" type="button" id="loadPrompt" style="margin-left:auto">Load from file&hellip;</button>
+      <button class="btn small" type="button" id="clearPrompt">Clear prompt</button>
+    </h2>
+    <div class="field">
+      <label class="sr-only" for="prompt">Opening prompt text</label>
+      <textarea id="prompt" class="sent" style="min-height:170px" aria-describedby="promptHelp"></textarea>
+      <div class="help" id="promptHelp">Sent to First as the first message of round 1.</div>
+    </div>
+    <div class="field">
+      <div class="lbl">Included files <span class="badge sent">Sent to AI</span>
+        <button class="btn small" type="button" id="addFiles" style="margin-left:auto">Add text files&hellip;</button>
+        <button class="btn small" type="button" id="clearFiles">Remove all files</button>
       </div>
-      <div id="stopModeBox" class="hidden" style="margin-top:8px">
-        <div class="field">
-          <label>Stop phrase override (optional) <span class="badge sent" id="stopSentBadge">Sent to AI</span></label>
-          <input type="text" id="stopPhrase" placeholder="[[RELAY_DONE]] — leave blank to use standard">
-          <div class="help">Standard: <code>[[RELAY_DONE]]</code>. Type to override; clear to use standard.</div>
+      <div class="files" id="fileList"></div>
+      <div class="help">Each file's text is added to the opening prompt under a <code>--- file: name ---</code> header. Text files only.</div>
+    </div>
+    <input type="file" id="promptFile" class="hidden" aria-hidden="true" tabindex="-1">
+    <input type="file" id="includeFiles" class="hidden" multiple aria-hidden="true" tabindex="-1">
+  </section>
+
+  <details class="panel-details" id="moreOptions">
+    <summary>More run options <span class="small" id="moreOptionsSummary" style="font-weight:400"></span></summary>
+    <div class="panel-body">
+      <div class="opt">
+        <div><div class="name">Handoff note placement</div><div class="help">Rules tend to work best before; reminders like "end with your report" after.</div></div>
+        <fieldset>
+          <legend class="sr-only">Handoff note placement</legend>
+          <div class="opts">
+            <label><input type="radio" name="place" value="before" checked> Before the reply</label>
+            <label><input type="radio" name="place" value="after"> After the reply</label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">When rounds run out</div><div class="help">What happens after the last round completes without an early finish.</div></div>
+        <div>
+          <fieldset>
+            <legend class="sr-only">When rounds run out</legend>
+            <div class="opts" style="display:flex;flex-direction:column;gap:6px">
+              <label><input type="radio" name="onMaxRounds" value="stop" checked> <span><b>Stop after the last position</b> — Ends immediately after the final turn.</span></label>
+              <label><input type="radio" name="onMaxRounds" value="final_handoff"> <span><b>Final wrap-up with First</b> — Passes the final reply back to First for one closing turn so it isn't stranded.</span></label>
+            </div>
+          </fieldset>
+          <div id="finalHandoffBox" class="hidden" style="margin-top:8px">
+            <label for="finalHandoffNote" style="font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:4px">Final wrap-up note <span class="badge sent">Sent to AI</span></label>
+            <textarea class="sent" id="finalHandoffNote" style="min-height:60px" placeholder="[FINAL TURN — max rounds reached. No further messages will be relayed. Acknowledge or summarize only; do not assign new work.]"></textarea>
+            <div class="help">Leave blank to use the standard closing note. Type to override; clear to restore default.</div>
+          </div>
         </div>
-        <div class="field">
-          <label>When triggered</label>
-          <div class="opts"><label><input type="radio" name="stopAct" value="pause" checked> Pause</label>
-          <label><input type="radio" name="stopAct" value="end"> End run</label></div>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Early finish (stop signal)</div><div class="help">Let an AI end the relay early when the task is complete.</div></div>
+        <div>
+          <fieldset>
+            <legend class="sr-only">Early finish stop signal mode</legend>
+            <div class="opts" style="display:flex;flex-direction:column;gap:6px">
+              <label><input type="radio" name="stopMode" value="off" checked> <span><b>Off</b> — Run all rounds; nothing extra is sent.</span></label>
+              <label><input type="radio" name="stopMode" value="first"> <span><b>First only (supervisor)</b> — Only First can end the run early. If another position outputs the stop phrase, it's ignored and passed to First to accept or overrule.</span></label>
+              <label><input type="radio" name="stopMode" value="any"> <span><b>Any position</b> — Any AI can trigger early finish as soon as it outputs the stop phrase.</span></label>
+            </div>
+          </fieldset>
+          <div id="stopModeBox" class="hidden" style="margin-top:10px">
+            <div class="field">
+              <label for="stopPhrase">Stop phrase override (optional) <span class="badge sent" id="stopSentBadge">Sent to AI</span></label>
+              <input type="text" id="stopPhrase" placeholder="[[RELAY_DONE]] — leave blank to use standard">
+              <div class="help">Standard: <code>[[RELAY_DONE]]</code>. Type to override; clear to use standard.</div>
+            </div>
+            <fieldset class="field">
+              <legend>When triggered</legend>
+              <div class="opts" style="display:flex;flex-direction:column;gap:6px">
+                <label><input type="radio" name="stopAct" value="pause" checked> <span><b>Pause</b> — Stops before handing off so you can review and choose Resume or End run.</span></label>
+                <label><input type="radio" name="stopAct" value="end"> <span><b>End run</b> — Finishes immediately and saves the transcript.</span></label>
+              </div>
+            </fieldset>
+            <div class="field" style="margin-bottom:4px">
+              <label style="font-weight:400"><input type="checkbox" id="stopInject" checked> Auto-include stop instruction in messages</label>
+              <div class="help">Shown in Preview. Sent only to positions allowed to finish.</div>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label style="font-weight:400"><input type="checkbox" id="stopLineOnly" checked> Must appear on its own line</label>
+              <div class="help">Prevents accidental triggers if an AI mentions the phrase mid-sentence.</div>
+            </div>
+          </div>
         </div>
-        <div class="field" style="margin-bottom:4px">
-          <label style="font-weight:400"><input type="checkbox" id="stopInject" checked> Auto-include stop instruction in messages</label>
-          <div class="help">Shown in Preview. Sent only to positions allowed to finish.</div>
-        </div>
-        <div class="field" style="margin-bottom:0">
-          <label style="font-weight:400"><input type="checkbox" id="stopLineOnly" checked> Must appear on its own line</label>
-          <div class="help">Prevents accidental triggers if an AI mentions the phrase mid-sentence.</div>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Code &amp; timing</div><div class="help" id="timeoutHint"></div></div>
+        <div>
+          <label style="font-weight:600;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="saveCode" checked> Save code blocks</label>
+          <div class="help">Code blocks in replies are saved as files in the run's <code>code/</code> folder.</div>
         </div>
       </div>
     </div>
-  </div>
-</section>
-<section>
-  <h2>Waiting and saving <span class="badge nots">Not sent</span></h2>
-  <div class="grid2">
-    <div class="field"><label>Reply timeouts</label>
-      <div class="help">Each position has its own timeout, set on the Conversations tab. They fill in from suggestions (fixed at first, then learned from your runs) until you change them.</div>
-      <button class="btn small" id="resetTimeouts" style="margin-top:6px" title="Reset every position's reply timeout back to the suggested value">Reset all timeouts to suggested</button>
-      <div class="typical" id="timeoutHint"></div></div>
-    <div>
-      <div class="field"><label><input type="checkbox" id="saveCode" checked> Save code blocks</label>
-        <div class="help">Code blocks in replies are saved as files in the run's <code>code/</code> folder.</div></div>
-      <div class="field"><label>Run name</label>
-        <input type="text" id="runName" placeholder="optional, e.g. code-review-1">
-        <div class="help">Added to the run's folder name.</div></div>
-    </div>
-  </div>
-</section>
-<section>
-  <h2>Test mode <span class="badge nots">Not sent</span></h2>
-  <div class="field"><label><input type="checkbox" id="testMode"> Use a fake AI</label>
-    <div class="help">Nothing is sent anywhere. Put <code>[[fail-send]]</code> or <code>[[fail-read]]</code> in a message to practice the failure screens.</div></div>
-</section>
-</div>
-
-<!-- 4 Browser -->
-<div id="sub-browser" class="hidden">
-<section>
-  <h2>Browser options <span class="badge nots">Not sent</span>
-    <button class="btn small" id="resetBrowser" style="margin-left:auto" title="Restore all browser options to the default proven settings">Reset to proven</button></h2>
-  <div class="help" style="margin:-4px 0 6px">Each option defaults to the <b>proven</b> behavior. If a <b>new</b> behavior fails during a run, the relay falls back to the proven way for that step and notes it in the log. Sending is never retried on its own.</div>
-  <div id="browserWarnings"></div>
-  <div class="opt"><div><div class="name">Browser</div><div class="help">Which Chrome the relay uses.</div></div>
-    <div class="opts"><label><input type="radio" name="b_browser" value="launch"> Launch Chrome <span class="tag proven">proven</span></label>
-    <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222) <span class="tag new">new</span></label>
-    <div style="margin-top:6px"><button class="btn small" type="button" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links">Open Chrome (port 9222)<span class="dot ok hidden" data-browser-dot></span></button></div>
-    <div class="help">Connect uses the Chrome opened with <b>Open browser</b> / <b>Open Chrome (port 9222)</b> (or from your desktop menu); the relay closes only its own tabs at the end. If it can't connect, it launches Chrome as before.</div></div></div>
-  <div class="opt"><div><div class="name">Bring tab to front</div><div class="help">Before working in a tab.</div></div>
-    <div class="opts"><label><input type="radio" name="b_front" value="yes"> Yes <span class="tag proven">proven</span></label>
-    <label><input type="radio" name="b_front" value="no"> No <span class="tag new">new</span></label>
-    <div class="help">No keeps the window where it is. Pair it with In-page capture, since clipboard captures need focus.</div></div></div>
-  <div class="opt"><div><div class="name">Capture reply</div><div class="help">How a finished reply is copied.</div></div>
-    <div class="opts"><label><input type="radio" name="b_capture" value="clipboard"> Clipboard <span class="tag proven">proven</span></label>
-    <label><input type="radio" name="b_capture" value="inpage"> In-page <span class="tag new">new</span></label>
-    <div class="help">In-page clicks the site's own Copy button but catches the text inside the page: no focus needed and your clipboard isn't touched. Falls back to Clipboard if it fails.</div></div></div>
-  <div class="opt"><div><div class="name">Enter message</div><div class="help">How the message goes into the box.</div></div>
-    <div class="opts"><label><input type="radio" name="b_entry" value="fill"> Fill <span class="tag proven">proven</span></label>
-    <label><input type="radio" name="b_entry" value="insert"> Insert text <span class="tag new">new</span></label>
-    <label><input type="radio" name="b_entry" value="type"> Type (Shift+Enter for line breaks) <span class="tag new">new</span></label>
-    <div class="help">If a new method fails before Enter is pressed, the relay uses Fill instead.</div></div></div>
-  <div class="opt"><div><div class="name">Wait for reply</div><div class="help">How the relay waits.</div></div>
-    <div class="opts"><label><input type="radio" name="b_wait" value="single"> Single wait <span class="tag proven">proven</span></label>
-    <label><input type="radio" name="b_wait" value="chunked"> Chunked <span class="tag new">new</span></label>
-    <div class="help">Chunked looks every few seconds, so you can use <b>Show tab</b> any time, a reloaded page is noticed right away, and the no-activity limit below works.</div>
-    <div class="tinput" style="margin-top:6px">No-activity limit: <input type="number" id="b_inactivity" min="0" value="0"> min <span class="small">(0 = off; chunked only. Asks you if the reply stops changing this long.)</span></div></div></div>
-  <div class="opt"><div><div class="name">Confirm the send</div><div class="help">After pressing Enter.</div></div>
-    <div class="opts"><label><input type="checkbox" id="b_confirm"> Check that my message appeared <span class="tag new">new</span></label>
-    <div class="help">If sending errors but your message is in the conversation, the relay knows it was sent and continues. If it can't see your message, it pauses and asks.</div></div></div>
-  <div class="opt"><div><div class="name">Readiness check</div><div class="help">Before the first send.</div></div>
-    <div class="opts"><label><input type="checkbox" id="b_ready"> Check every conversation first <span class="tag new">new</span></label>
-    <div class="help">Looks for a message box that takes text and for Sign in / Log in links. If one isn't ready, the run pauses before sending anything, with Check again, Start anyway, or End.</div></div></div>
-</section>
-</div>
-
-<!-- 5 Review -->
-<div id="sub-review" class="hidden">
-<section>
-  <h2>Review</h2>
-  <div id="preview"><div class="small">Loading preview</div></div>
-</section>
-</div>
+  </details>
 </div>
 
 <!-- ============================= RUN ============================= -->
 <div id="tab-run" class="hidden">
-<section>
-  <div class="banner" id="banner"><b>No run yet.</b></div>
-  <div class="statchips" id="chips"></div>
-  <div class="banner warn hidden" id="captureWarn">Capturing a reply through the clipboard. Don't copy or paste anything right now.</div>
-  <div class="row">
-    <button class="btn" id="pauseBtn" title="Finish the current turn, then pause before sending the next handoff so you can inspect or edit it">Pause at next handoff</button>
-    <button class="btn danger" id="stopBtn" title="Finish the current turn, then end the relay cleanly before the next handoff">Stop at next handoff</button>
-    <button class="btn" id="showTabRunBtn" title="Bring the conversation being waited on to the front (Wait: Chunked)">Show tab</button>
-    <button class="btn" id="closeBtn" title="Close the dedicated Chrome window opened by this finished run">Close browser</button>
-    <button class="btn danger" id="cleanupBtn" title="Stop any lingering relay processes and close dedicated Chrome windows on browser_profiles/chrome (never touches your regular Chrome)">Clean up instances</button>
-    <span class="small" id="runNote"></span>
-  </div>
-  <div class="row hidden" id="liveRoundsRow" style="margin-top:8px">
-    <span class="tinput">Total rounds:
-      <input type="number" id="liveRounds" min="1" value="1">
-    </span>
-    <button class="btn" id="setRoundsBtn" title="Apply the entered total rounds to the active run without restarting">Update rounds</button>
-    <button class="btn" id="addRoundBtn" title="Add one more round to the active run immediately">+1 round</button>
-    <span class="small" id="roundsLiveNote"></span>
-  </div>
-</section>
+  <section aria-label="Run status and controls">
+    <div class="banner" id="banner" aria-live="polite"><b>No run yet.</b></div>
+    <div class="statchips" id="chips"></div>
+    <div class="banner warn hidden" id="captureWarn" role="alert">Capturing a reply through the clipboard. Don't copy or paste anything right now.</div>
+    <div class="row">
+      <button class="btn" type="button" id="pauseBtn">Pause at next handoff</button>
+      <button class="btn danger" type="button" id="stopBtn">Stop at next handoff</button>
+      <button class="btn" type="button" id="showTabRunBtn">Show tab</button>
+    </div>
+    <div class="row hidden" id="liveRoundsRow" style="margin-top:10px">
+      <label class="tinput" for="liveRounds">Total rounds:
+        <input type="number" id="liveRounds" min="1" value="1">
+      </label>
+      <button class="btn" type="button" id="setRoundsBtn">Update rounds</button>
+      <button class="btn" type="button" id="addRoundBtn">+1 round</button>
+      <span class="small" id="roundsLiveNote" aria-live="polite"></span>
+    </div>
+    <div class="housekeeping">
+      <span class="small note" id="runNote" aria-live="polite"></span>
+      <button class="btn small" type="button" id="closeBtn">Close browser</button>
+      <button class="btn small danger" type="button" id="cleanupBtn">Clean up instances</button>
+    </div>
+  </section>
 
-<section id="pausedPanel" class="hidden">
-  <h2 id="pausedTitle">Paused</h2>
-  <div class="field">
-    <label>Handoff waiting to be sent <span class="badge sent">Sent to AI</span></label>
-    <textarea id="pendingMsg" class="sent" style="min-height:220px"></textarea>
-    <div class="help">This exact text is sent when you click Resume. If you edit it, the transcript keeps the original and marks this as edited by you.</div>
-  </div>
-  <div class="grid2" id="pausedNotes"></div>
-  <div class="field"><div class="lbl">Reply timeouts <span class="badge nots">Not sent</span></div>
-    <div class="tinput" id="pausedTimeouts"></div>
-    <div class="help">Changes carry forward to every later turn.</div></div>
-  <div class="help" style="margin:-4px 0 10px">Changing a note rebuilds this handoff (unless you edited it above) and carries forward to every later handoff.</div>
-  <div class="row">
-    <button class="btn primary" id="resumeBtn" title="Send the waiting handoff (including any edits or updated notes/timeouts) and continue">Resume</button>
-    <button class="btn" id="revertHandoff" title="Undo your edits to the waiting handoff">Revert handoff</button>
-    <button class="btn" id="revertNotes" title="Put the notes and timeouts back to what they were when the pause started">Revert notes</button>
-    <button class="btn danger" id="endPausedBtn" title="Stop the relay now without sending the waiting handoff">End run</button>
-  </div>
-</section>
+  <section id="pausedPanel" class="hidden" aria-labelledby="pausedTitle">
+    <h2 id="pausedTitle">Paused</h2>
+    <div class="field">
+      <label for="pendingMsg">Handoff waiting to be sent <span class="badge sent">Sent to AI</span></label>
+      <textarea id="pendingMsg" class="sent" style="min-height:220px"></textarea>
+      <div class="help">This exact text is sent when you click Resume. If you edit it, the transcript keeps the original and marks this as edited by you.</div>
+    </div>
+    <div class="grid2" id="pausedNotes"></div>
+    <div class="field" style="margin-top:10px">
+      <div class="lbl">Reply timeouts</div>
+      <div class="tinput" id="pausedTimeouts"></div>
+      <div class="help">Changes carry forward to every later turn.</div>
+    </div>
+    <div class="help" style="margin:-4px 0 10px">Changing a note rebuilds this handoff (unless you edited it above) and carries forward to every later handoff.</div>
+    <div class="row">
+      <button class="btn primary" type="button" id="resumeBtn">Resume</button>
+      <button class="btn" type="button" id="revertHandoff">Revert handoff</button>
+      <button class="btn" type="button" id="revertNotes">Revert notes</button>
+      <button class="btn danger" type="button" id="endPausedBtn">End run</button>
+    </div>
+  </section>
 
-<section id="readyPanel" class="hidden">
-  <h2>Not every conversation is ready</h2>
-  <div class="help" style="margin-bottom:8px">Nothing has been sent yet.</div>
-  <div id="readyList"></div>
-  <div class="row" style="margin-top:8px">
-    <button class="btn primary" id="checkAgainBtn" title="Re-check whether every conversation tab is signed in and ready">Check again</button>
-    <button class="btn" id="startAnywayBtn" title="Start sending despite the readiness warning">Start anyway</button>
-    <button class="btn danger" data-end title="End the relay here without sending or retrying">End run</button>
-  </div>
-</section>
+  <section id="readyPanel" class="hidden" role="alert" aria-labelledby="readyTitle">
+    <h2 id="readyTitle">Not every conversation is ready</h2>
+    <div class="help" style="margin-bottom:8px">Nothing has been sent yet.</div>
+    <div id="readyList"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn primary" type="button" id="checkAgainBtn">Check again</button>
+      <button class="btn" type="button" id="startAnywayBtn">Start anyway</button>
+      <button class="btn danger" type="button" data-end>End run</button>
+    </div>
+  </section>
 
-<section id="failPanel" class="hidden">
-  <h2 id="failTitle"></h2>
-  <div class="banner warn" id="failError"></div>
-  <div class="row" id="sendFailBtns">
-    <button class="btn" id="showTabBtn" title="Bring the conversation tab to the front so you can inspect it">Show tab</button>
-    <button class="btn primary" id="resendBtn" title="Send the message again (only if you checked the tab and it never appeared)">It was NOT sent &rarr; Resend</button>
-    <button class="btn" id="wasSentBtn" title="Skip resending and wait for the AI's reply to the message already in the tab">It WAS sent &rarr; Continue to reading</button>
-    <button class="btn danger" data-end title="End the relay here without sending or retrying">End run</button>
-  </div>
-  <div class="tinput" id="retryWait" style="margin-bottom:8px">Wait up to <input type="number" id="retryMinutes" min="1" value="10"> min
-    <label class="small"><input type="checkbox" id="retryPersist"> Use for the rest of the run</label></div>
-  <div class="row" id="readFailBtns">
-    <button class="btn primary" id="retryBtn" title="Try reading the AI's reply again without resending anything">Retry read</button>
-    <button class="btn" id="skipBtn" title="Skip this turn and pass a skipped-turn placeholder to the next AI">Skip this turn</button>
-    <button class="btn danger" data-end title="End the relay here without sending or retrying">End run</button>
-  </div>
-  <div class="help" id="skipHelp" style="margin-top:6px"></div>
-</section>
+  <section id="failPanel" class="hidden" role="alert" aria-labelledby="failTitle">
+    <h2 id="failTitle">Attention needed</h2>
+    <div class="banner warn" id="failError"></div>
+    <div class="small" id="failMeta" style="margin:-4px 0 10px"></div>
+    <div class="row" id="sendFailBtns">
+      <button class="btn primary" type="button" id="showTabBtn">Show tab</button>
+      <button class="btn" type="button" id="resendBtn">It was NOT sent &rarr; Resend</button>
+      <button class="btn" type="button" id="wasSentBtn">It WAS sent &rarr; Continue to reading</button>
+      <button class="btn danger" type="button" data-end>End run</button>
+    </div>
+    <div id="readFailBox">
+      <div class="row" id="readFailBtns" style="margin-bottom:10px">
+        <button class="btn" type="button" id="showTabReadBtn">Show tab</button>
+        <button class="btn" type="button" id="readNowBtn" title="Hot-reload adapter selectors and check immediately without starting a long wait">Read now</button>
+        <button class="btn" type="button" id="retryBtn">Keep waiting</button>
+        <button class="btn" type="button" id="skipBtn">Skip this turn</button>
+        <button class="btn danger" type="button" data-end>End run</button>
+      </div>
+      <div class="tinput" id="retryWait" style="margin-bottom:10px">
+        <label for="retryMinutes">Keep waiting up to</label>
+        <input type="number" id="retryMinutes" min="1" value="10"> min
+        <label class="small" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="retryPersist"> Use for the rest of the run</label>
+      </div>
+      <details class="card-extra" id="pasteReplyDetails" style="margin-top:8px">
+        <summary>Paste reply manually &amp; continue</summary>
+        <div class="extra-body">
+          <div class="field">
+            <label for="pastedReply">Finished reply from tab <span class="badge sent">Sent to AI</span></label>
+            <textarea id="pastedReply" class="sent" style="min-height:140px" placeholder="Copy the finished reply from Chrome and paste it here to continue the relay without losing this turn."></textarea>
+          </div>
+          <div class="row">
+            <button class="btn primary" type="button" id="usePastedBtn">Use pasted reply &amp; continue</button>
+          </div>
+        </div>
+      </details>
+      <div class="help" id="skipHelp" style="margin-top:8px"></div>
+    </div>
+  </section>
 
-<div class="rungrid">
-  <section>
-    <h2>Live transcript <span class="small" id="transcriptNote"></span></h2>
+  <section aria-labelledby="h-transcript">
+    <h2 id="h-transcript">Live transcript <span class="small" id="transcriptNote"></span></h2>
     <div id="liveTranscript"><div class="small">The transcript appears here as the run goes.</div></div>
   </section>
-  <section>
-    <h2>Log</h2>
-    <pre class="log" id="log"></pre>
-  </section>
-</div>
+
+  <details class="panel-details" id="logDetails">
+    <summary>Log <span class="small" id="logSummary" style="font-weight:400">(collapsed)</span></summary>
+    <div class="panel-body">
+      <pre class="log" id="log"></pre>
+    </div>
+  </details>
 </div>
 
 <!-- ============================= RUNS ============================ -->
 <div id="tab-runs" class="hidden">
-<div class="runsgrid">
-  <section style="padding:0;overflow:hidden">
-    <div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line)"><b>Runs</b>
-      <button class="btn small" id="refreshRuns" style="margin-left:auto" title="Reload the list of saved runs from disk">Refresh</button></div>
-    <div class="runlist" id="runList"></div>
-  </section>
-  <section id="runDetail"><div class="small">Choose a run.</div></section>
-</div>
+  <div class="runsgrid">
+    <section style="padding:0;overflow:hidden" aria-label="Saved runs">
+      <div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line)">
+        <b>Runs</b>
+        <button class="btn small" type="button" id="refreshRuns" style="margin-left:auto">Refresh</button>
+      </div>
+      <div class="runlist" id="runList"></div>
+    </section>
+    <section id="runDetail" aria-live="polite"><div class="small">Choose a run.</div></section>
+  </div>
 </div>
 </main>
 
-<div id="modalBack" class="hidden"><div id="modal" role="dialog" aria-modal="true">
-  <div id="modalText"></div>
-  <input type="text" id="modalInput" class="hidden">
-  <div class="row"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalOk">OK</button></div>
-</div></div>
+<!-- Settings modal (Browser options + Test mode) -->
+<div id="settingsBack" class="modal-back hidden">
+  <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button class="btn small" type="button" id="resetBrowser" style="margin-left:auto">Reset to proven</button>
+      <button class="btn small" type="button" id="settingsClose" aria-label="Close settings">Close</button>
+    </div>
+    <div class="modal-body" id="settingsBody">
+      <div class="help" style="margin-bottom:8px">These settings belong to this machine. Each browser option defaults to the <b>proven</b> behavior; if a <b>new</b> behavior fails during a run, the relay falls back to proven for that step.</div>
+      <div id="browserWarnings"></div>
 
-<div id="toast" class="hidden"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
+      <div class="opt">
+        <div><div class="name">Browser</div><div class="help">Which Chrome the relay uses.</div></div>
+        <fieldset>
+          <legend class="sr-only">Browser mode</legend>
+          <div class="opts">
+            <label><input type="radio" name="b_browser" value="launch"> Launch Chrome <span class="tag proven">proven</span></label>
+            <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222) <span class="tag new">new</span></label>
+            <div class="help">Connect attaches to Chrome opened via <b>Open browser</b> in the header (or the desktop shortcut) and closes only its own tabs at the end.</div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Bring tab to front</div><div class="help">Before working in a tab.</div></div>
+        <fieldset>
+          <legend class="sr-only">Bring tab to front</legend>
+          <div class="opts">
+            <label><input type="radio" name="b_front" value="yes"> Yes <span class="tag proven">proven</span></label>
+            <label><input type="radio" name="b_front" value="no"> No <span class="tag new">new</span></label>
+            <div class="help">No keeps the window where it is. Pair with In-page capture, since clipboard captures need focus.</div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Capture reply</div><div class="help">How a finished reply is copied.</div></div>
+        <fieldset>
+          <legend class="sr-only">Capture reply method</legend>
+          <div class="opts">
+            <label><input type="radio" name="b_capture" value="clipboard"> Clipboard <span class="tag proven">proven</span></label>
+            <label><input type="radio" name="b_capture" value="inpage"> In-page <span class="tag new">new</span></label>
+            <div class="help">In-page catches the site's Copy output inside the page without touching your system clipboard.</div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Enter message</div><div class="help">How the message goes into the box.</div></div>
+        <fieldset>
+          <legend class="sr-only">Enter message method</legend>
+          <div class="opts">
+            <label><input type="radio" name="b_entry" value="fill"> Fill <span class="tag proven">proven</span></label>
+            <label><input type="radio" name="b_entry" value="insert"> Insert text <span class="tag new">new</span></label>
+            <label><input type="radio" name="b_entry" value="type"> Type (Shift+Enter) <span class="tag new">new</span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Wait for reply</div><div class="help">How the relay waits.</div></div>
+        <div>
+          <fieldset>
+            <legend class="sr-only">Wait for reply method</legend>
+            <div class="opts">
+              <label><input type="radio" name="b_wait" value="single"> Single wait <span class="tag proven">proven</span></label>
+              <label><input type="radio" name="b_wait" value="chunked"> Chunked <span class="tag new">new</span></label>
+            </div>
+          </fieldset>
+          <div class="tinput" style="margin-top:6px">
+            <label for="b_inactivity">No-activity limit:</label>
+            <input type="number" id="b_inactivity" min="0" value="0"> min
+            <span class="small">(0 = off; chunked only)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Confirm the send</div><div class="help">After pressing Enter.</div></div>
+        <div class="opts">
+          <label><input type="checkbox" id="b_confirm"> Check that my message appeared <span class="tag new">new</span></label>
+        </div>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Readiness check</div><div class="help">Before the first send.</div></div>
+        <div class="opts">
+          <label><input type="checkbox" id="b_ready"> Check every conversation first <span class="tag new">new</span></label>
+        </div>
+      </div>
+
+      <div class="opt">
+        <div><div class="name">Test mode</div><div class="help">Practice without touching real AIs.</div></div>
+        <div>
+          <div class="opts"><label><input type="checkbox" id="testMode"> Use a fake AI</label></div>
+          <div class="help">Nothing is sent anywhere. Put <code>[[fail-send]]</code> or <code>[[fail-read]]</code> in a message to practice failure screens.</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" type="button" id="settingsDone">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preview modal -->
+<div id="previewBack" class="modal-back hidden">
+  <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+    <div class="modal-head">
+      <h2 id="previewTitle">Preview &amp; check</h2>
+      <button class="btn small" type="button" id="previewClose" style="margin-left:auto" aria-label="Close preview">Close</button>
+    </div>
+    <div class="modal-body" id="preview"><div class="small">Loading preview&hellip;</div></div>
+    <div class="modal-foot">
+      <button class="btn" type="button" id="previewCloseFoot">Back to Setup</button>
+      <button class="btn primary" type="button" id="previewStartBtn">Start relay</button>
+    </div>
+  </div>
+</div>
+
+<!-- Generic prompt/confirm modal -->
+<div id="modalBack" class="modal-back hidden">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h2 id="modalTitle" class="sr-only">Confirmation</h2>
+    <div id="modalText"></div>
+    <label class="sr-only" for="modalInput">Input value</label>
+    <input type="text" id="modalInput" class="hidden">
+    <div class="modal-foot">
+      <button class="btn" type="button" id="modalCancel">Cancel</button>
+      <button class="btn primary" type="button" id="modalOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastUndo">Undo</button></div>
 
 <div class="bar" id="setupBar">
   <div class="inner">
-    <span class="small" id="barSummary">Fill in the tabs, then review and start.</span>
+    <span class="small" id="barSummary" aria-live="polite">Paste two conversation links and enter a prompt to start.</span>
     <span style="margin-left:auto"></span>
-    <button class="btn" id="toReview" title="Preview the exact messages that will be sent before starting">Review</button>
-    <button class="btn primary" id="startBtn" title="Preview settings and start a new relay run">Start relay</button>
+    <button class="btn" type="button" id="toReview">Preview</button>
+    <button class="btn primary" type="button" id="startBtn">Start relay</button>
   </div>
 </div>
 
 <script>
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-// ---- theme: System (follows your computer), Light or Dark; remembered in this browser ----
+// ---- theme: System (follows OS), Light or Dark ----
 function setTheme(choice, save = true) {
-  if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+  const val = (choice === "light" || choice === "dark") ? choice : "system";
+  if (val === "light" || val === "dark") document.documentElement.dataset.theme = val;
   else delete document.documentElement.dataset.theme;
-  document.querySelectorAll("[data-theme-choice]").forEach(b => b.classList.toggle("on", b.dataset.themeChoice === (choice || "system")));
-  if (save) { try { localStorage.setItem("relayTheme", choice); } catch {} }
+  $$("[data-theme-choice]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === val)));
+  if (save) { try { localStorage.setItem("relayTheme", val); } catch {} }
 }
 (function () {
   let t = "system";
   try { t = localStorage.getItem("relayTheme") || "system"; } catch {}
   setTheme(t, false);
-  document.querySelectorAll("[data-theme-choice]").forEach(b => b.onclick = () => setTheme(b.dataset.themeChoice));
+  $$("[data-theme-choice]").forEach(b => b.onclick = () => setTheme(b.dataset.themeChoice));
 })();
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-// ---- in-page dialogs (browsers can't silently block these, unlike confirm/alert) ----
-function dialog(text, {ok = "OK", cancel = "Cancel", input = null} = {}) {
+
+// ---- accessible dialogs ----
+let lastFocusBeforeModal = null;
+function dialog(text, {ok = "OK", cancel = "Cancel", input = null, title = "Confirmation"} = {}) {
   return new Promise(resolve => {
-    const back = document.getElementById("modalBack"), inp = document.getElementById("modalInput");
-    document.getElementById("modalText").textContent = text;
-    const okB = document.getElementById("modalOk"), cB = document.getElementById("modalCancel");
+    lastFocusBeforeModal = document.activeElement;
+    const back = $("#modalBack"), inp = $("#modalInput");
+    $("#modalTitle").textContent = title;
+    $("#modalText").textContent = text;
+    const okB = $("#modalOk"), cB = $("#modalCancel");
     okB.textContent = ok; cB.textContent = cancel || ""; cB.classList.toggle("hidden", !cancel);
     inp.classList.toggle("hidden", input === null); inp.value = input ?? "";
     back.classList.remove("hidden");
     (input === null ? okB : inp).focus();
-    const done = v => { back.classList.add("hidden"); okB.onclick = cB.onclick = inp.onkeydown = document.onkeydown = null; resolve(v); };
+    const onKey = e => {
+      if (e.key === "Escape") { e.preventDefault(); done(input === null ? false : null); }
+      if (e.key === "Enter" && input !== null && document.activeElement === inp) { e.preventDefault(); okB.click(); }
+    };
+    const done = v => {
+      back.classList.add("hidden");
+      okB.onclick = cB.onclick = null;
+      document.removeEventListener("keydown", onKey);
+      if (lastFocusBeforeModal && typeof lastFocusBeforeModal.focus === "function") lastFocusBeforeModal.focus();
+      resolve(v);
+    };
     okB.onclick = () => done(input === null ? true : inp.value);
     cB.onclick = () => done(input === null ? false : null);
-    document.onkeydown = e => { if (e.key === "Escape") cB.onclick(); if (e.key === "Enter" && input !== null) okB.onclick(); };
+    document.addEventListener("keydown", onKey);
   });
 }
 const ask = (text, ok = "OK", cancel = "Cancel") => dialog(text, {ok, cancel});
-const tell = text => dialog(text, {cancel: null});
-const askText = (text, value = "") => dialog(text, {input: value});
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const tell = text => dialog(text, {cancel: null, title: "Notice"});
+const askText = (text, value = "") => dialog(text, {input: value, title: "Save preset"});
+
+function bindModal(backSel, closeEls, openerSel) {
+  let prev = null;
+  const back = $(backSel);
+  const open = () => {
+    prev = document.activeElement;
+    back.classList.remove("hidden");
+    const firstBtn = back.querySelector("button, input, select, textarea");
+    if (firstBtn) firstBtn.focus();
+  };
+  const close = () => {
+    if (back.classList.contains("hidden")) return;
+    back.classList.add("hidden");
+    if (prev && typeof prev.focus === "function") prev.focus();
+    else if (openerSel && $(openerSel)) $(openerSel).focus();
+  };
+  closeEls.forEach(s => { const el = $(s); if (el) el.onclick = close; });
+  back.addEventListener("click", e => { if (e.target === back) close(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !back.classList.contains("hidden")) { e.preventDefault(); close(); } });
+  return {open, close};
+}
+
 const NAMES = ["First", "Second"];
 let FILL_INS = {"{round}": "current round number (starts at 1)", "{rounds_total}": "total number of rounds", "{rounds_left}": "rounds remaining after this one (0 on the last round)",
                 "{from}": "who wrote the reply, e.g. First (Grok)", "{to}": "who receives it, e.g. Second (ChatGPT)"};
-let STATS = {};            // {site: {label, count, median, max}}
+let STATS = {};
 let SUGG = {
   chatgpt: {seconds: 3600, source: "starting value"},
   grok: {seconds: 600, source: "starting value"},
@@ -505,11 +849,11 @@ let SUGG = {
   test: {seconds: 60, source: "starting value"},
 };
 const BROWSER_PROVEN = {browser: "launch", front: true, capture: "clipboard", entry: "fill", wait: "single", inactivity: 0, confirm_send: false, readiness: false};
-let files = [];            // [{name, text}]
+let files = [];
 let current = {run: null, status: {}, alive: false};
-let logOffset = 0, logRun = null, pendingShownFor = null, pauseRequested = false;
+let logOffset = 0, logRun = null, pendingShownFor = null, failShownFor = null, pauseRequested = false, stopRequested = false;
 let runLabels = {}, transcriptSize = -1, transcriptRun = null;
-let liveRoundsFor = null, liveRoundsVal = null;
+let liveRoundsFor = null, liveRoundsVal = null, showProblems = false, autoLogFor = null;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -522,23 +866,30 @@ const mins = secs => secs < 90 ? `${Math.max(1, Math.round(secs))} s` : `${Math.
 const clock = secs => { secs = Math.max(0, Math.floor(secs)); const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), s = secs % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); };
 
-// ---------------------------- tabs ----------------------------
+// ---------------------------- tabs & modals ----------------------------
 function showTab(name) {
-  $$("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  $$("nav button").forEach(b => {
+    const on = b.dataset.tab === name;
+    b.setAttribute("aria-current", on ? "page" : "false");
+  });
   ["setup", "run", "runs"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== name));
   $("#setupBar").classList.toggle("hidden", name !== "setup");
   if (name === "runs") loadRuns();
   if (name === "setup") api("/api/stats").then(st => { STATS = st.sites || {}; SUGG = st.suggestions || SUGG; refreshLabels(); }).catch(() => {});
 }
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$("#pill").onclick = () => showTab("run");
 
-function showSub(name) {
-  $$("#subnav button").forEach(b => b.classList.toggle("on", b.dataset.sub === name));
-  ["conv", "prompt", "options", "browser", "review"].forEach(t => $("#sub-" + t).classList.toggle("hidden", t !== name));
-  if (name === "review" || name === "browser") doPreview().catch(e => $("#preview").innerHTML = `<div class="problems">${esc(e.message)}</div>`);
-}
-$$("#subnav button").forEach(b => b.onclick = () => showSub(b.dataset.sub));
-$("#toReview").onclick = () => showSub("review");
+const settingsModal = bindModal("#settingsBack", ["#settingsClose", "#settingsDone"], "#settingsBtn");
+const previewModal = bindModal("#previewBack", ["#previewClose", "#previewCloseFoot"], "#toReview");
+$("#settingsBtn").onclick = () => { settingsModal.open(); doPreview().catch(() => {}); };
+
+// Close Reset & manage menu when clicking a menu button or outside.
+document.addEventListener("click", e => {
+  const menu = $("#resetMenu");
+  if (!menu) return;
+  if (menu.open && (!menu.contains(e.target) || e.target.closest(".menu-pop button"))) menu.open = false;
+});
 
 // ------------------------- positions --------------------------
 function siteKey(link, testMode = $("#testMode").checked) {
@@ -580,34 +931,49 @@ function chips(target) {
 
 function buildPositions() {
   $("#positions").innerHTML = [0, 1].map(i => `
-    ${i === 1 ? '<div class="swap"><button class="btn" id="swapBtn" title="Switch the links. Setup and notes stay with the position.">&#8645; Swap links</button></div>' : ""}
+    ${i === 1 ? '<div class="swap-col"><button class="btn small" type="button" id="swapBtn" title="Switch the links and timeouts. Setup and notes stay with the position.">&#8644; Swap links</button></div>' : ""}
     <div class="card">
-      <h3 class="row">${NAMES[i]} <span class="site" id="site${i}"></span>
-        <button class="btn small" type="button" id="clearCard${i}" style="margin-left:auto" title="Empty this card's link, setup and note; timeout back to suggested">Clear</button></h3>
-      <div class="field"><label>Conversation link <span class="badge nots">Not sent</span></label>
-        <input type="text" id="link${i}" placeholder="https://chatgpt.com/c/...  https://grok.com/c/...  https://claude.ai/chat/...  https://gemini.google.com/app/...  https://meta.ai/c/...">
-        <div class="help">Must be an existing conversation URL (not the site homepage) with at least one reply already in it.</div>
-        <div class="typical" id="typical${i}"></div></div>
-      <div class="field"><label>Reply timeout <span class="badge nots">Not sent</span></label>
-        <div class="tinput"><input type="number" id="tmo${i}" min="1" data-auto="1"> min
-          <button class="btn small" type="button" id="tmoUse${i}" title="Reset this position's timeout back to the suggested value">Use suggested</button></div>
-        <div class="typical" id="tmoHint${i}"></div></div>
-      <div class="field"><label>Setup <span class="badge sent">Sent to AI</span></label>
-        <textarea id="setup${i}" class="sent"></textarea>
-        <div class="help" id="setupHelp${i}">Sent once to this AI before round 1. Its reply is saved, not passed on. Leave empty to skip.</div></div>
-      <div class="field"><label>Handoff note <span class="badge sent">Sent to AI</span></label>
-        <textarea id="note${i}" class="sent" style="min-height:55px"></textarea>
-        ${chips("note" + i)}
-        <div class="help" id="noteHelp${i}">Added to every reply passed to this AI. Empty = replies go through exactly as copied.</div></div>
+      <h3 class="row">${NAMES[i]} <span class="site" id="site${i}" aria-live="polite"></span>
+        <button class="btn small" type="button" id="clearCard${i}" style="margin-left:auto" aria-label="Clear ${NAMES[i]}" title="Clear ${NAMES[i]}'s link, setup, note, and reset timeout">Clear</button></h3>
+      <div class="field">
+        <label for="link${i}">Conversation link</label>
+        <input type="text" id="link${i}" placeholder="https://chatgpt.com/c/... or https://claude.ai/chat/..." aria-describedby="linkHelp${i}">
+        <div class="help" id="linkHelp${i}">Existing conversation URL (not homepage) with at least one reply.</div>
+        <div class="typical" id="typical${i}"></div>
+      </div>
+      <div class="field">
+        <label for="tmo${i}">Reply timeout (minutes)</label>
+        <div class="tinput">
+          <input type="number" id="tmo${i}" min="1" data-auto="1" aria-describedby="tmoHint${i}"> min
+          <button class="btn small" type="button" id="tmoUse${i}">Use suggested</button>
+        </div>
+        <div class="typical" id="tmoHint${i}"></div>
+      </div>
+      <details class="card-extra" id="extra${i}">
+        <summary>Setup &amp; handoff note <span class="small" id="extraState${i}" style="font-weight:400"></span></summary>
+        <div class="extra-body">
+          <div class="field">
+            <label for="setup${i}">Setup <span class="badge sent">Sent to AI</span></label>
+            <textarea id="setup${i}" class="sent" aria-describedby="setupHelp${i}"></textarea>
+            <div class="help" id="setupHelp${i}">Sent once to this AI before round 1. Its reply is saved, not passed on. Leave empty to skip.</div>
+          </div>
+          <div class="field">
+            <label for="note${i}">Handoff note <span class="badge sent">Sent to AI</span></label>
+            <textarea id="note${i}" class="sent" style="min-height:55px" aria-describedby="noteHelp${i}"></textarea>
+            ${chips("note" + i)}
+            <div class="help" id="noteHelp${i}">Added to every reply passed to this AI. Empty = replies go through as copied.</div>
+          </div>
+        </div>
+      </details>
     </div>`).join("");
   [0, 1].forEach(i => {
     $("#link" + i).oninput = refreshLabels;
     $("#tmo" + i).oninput = () => { $("#tmo" + i).dataset.auto = ""; refreshLabels(); };
     $("#tmoUse" + i).onclick = () => { $("#tmo" + i).dataset.auto = "1"; refreshLabels(); };
+    $("#setup" + i).addEventListener("input", () => { if (i === 0) mirror(); syncExtraSummary(); });
+    $("#note" + i).addEventListener("input", () => { if (i === 0) mirror(); syncExtraSummary(); });
   });
-  $("#setup0").oninput = $("#note0").oninput = mirror;
   $("#swapBtn").onclick = () => {
-    // Links and timeouts move together (a timeout is about the AI); setup and notes stay.
     const a = $("#link0").value, t = $("#tmo0").value, au = $("#tmo0").dataset.auto;
     $("#link0").value = $("#link1").value; $("#tmo0").value = $("#tmo1").value; $("#tmo0").dataset.auto = $("#tmo1").dataset.auto;
     $("#link1").value = a; $("#tmo1").value = t; $("#tmo1").dataset.auto = au;
@@ -615,11 +981,22 @@ function buildPositions() {
   };
 }
 
+function syncExtraSummary(autoExpand = false) {
+  [0, 1].forEach(i => {
+    const hasSetup = !!$("#setup" + i).value.trim(), hasNote = !!$("#note" + i).value.trim();
+    const parts = [];
+    if (hasSetup) parts.push("setup");
+    if (hasNote) parts.push("note");
+    $("#extraState" + i).textContent = parts.length ? `(${parts.join(" + ")})` : "(empty)";
+    if (autoExpand && (hasSetup || hasNote)) $("#extra" + i).open = true;
+  });
+}
+
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-ins]");
   if (!b) return;
   const ta = $("#" + b.dataset.target);
-  if (ta.disabled) return;
+  if (!ta || ta.disabled) return;
   const [s, en] = [ta.selectionStart ?? ta.value.length, ta.selectionEnd ?? ta.value.length];
   ta.value = ta.value.slice(0, s) + b.dataset.ins + ta.value.slice(en);
   ta.focus(); ta.selectionStart = ta.selectionEnd = s + b.dataset.ins.length;
@@ -629,8 +1006,8 @@ document.addEventListener("click", e => {
 function typicalText(key) {
   const st = STATS[key];
   if (!key) return "";
-  if (!st) return `No past ${SITE_NAME[key]} replies yet to estimate timing.`;
-  return `Typical ${st.label} reply: ${mins(st.median)} (longest ${mins(st.max)}, from ${st.count} past repl${st.count === 1 ? "y" : "ies"}).`;
+  if (!st) return `No past ${SITE_NAME[key]} replies yet.`;
+  return `Typical ${st.label}: ${mins(st.median)} (max ${mins(st.max)}, ${st.count} repl${st.count === 1 ? "y" : "ies"}).`;
 }
 
 function refreshLabels() {
@@ -638,29 +1015,46 @@ function refreshLabels() {
     const val = $("#link" + i).value.trim();
     const k = siteKey(val);
     const hostSite = !k && val ? siteNameFor(val, false) : "?";
-    $("#site" + i).textContent = k
+    const siteEl = $("#site" + i);
+    siteEl.classList.toggle("bad", Boolean(val && !k));
+    siteEl.textContent = k
       ? `· ${SITE_NAME[k]}`
-      : (val ? (hostSite !== "?" ? `· ${hostSite} homepage — open an existing conversation first` : "· not a supported conversation link") : "");
+      : (val ? (hostSite !== "?" ? `· ${hostSite} homepage — open an existing chat first` : "· unsupported conversation link") : "");
     $("#typical" + i).textContent = typicalText(k);
     const sg = k ? SUGG[k] : null, box = $("#tmo" + i);
     if (sg && box.dataset.auto) box.value = Math.round(sg.seconds / 60);
     $("#tmoHint" + i).textContent = sg ? `Suggested ${Math.round(sg.seconds / 60)} min for ${SITE_NAME[k]} (${sg.source}).` +
-      (box.dataset.auto ? "" : " You've set your own.") : "Paste a link to get a suggestion.";
+      (box.dataset.auto ? "" : " Custom.") : "Paste a link for a suggested timeout.";
   });
   $("#promptHelp").textContent = `Sent to ${labelOf(0)} as the first message of round 1.`;
   refreshRounds();
   const longest = Math.max(0, ...[0, 1].map(i => STATS[siteKey($("#link" + i).value)]?.max || 0));
-  $("#timeoutHint").textContent = longest ? `Longest past reply for these sites: ${mins(longest)}. Set the timeout comfortably above that.` : "";
-  refreshDots();
+  $("#timeoutHint").textContent = longest ? `Longest past reply for these sites: ${mins(longest)}.` : "";
+  refreshSummaryBar();
+  syncExtraSummary();
+  refreshModeBadges();
 }
 
 function refreshRounds() {
   const n = Math.max(1, +$("#rounds").value || 1), turns = n * 2;
   const wrap = ($("input[name=onMaxRounds]:checked") || {}).value === "final_handoff";
   $("#roundsResult").textContent = wrap
-    ? `Each AI replies ${n} time${n === 1 ? "" : "s"} + 1 final wrap-up by ${labelOf(0)} (${turns + 1} replies max).`
-    : `Each AI replies ${n} time${n === 1 ? "" : "s"} (${turns} replies in total), ending with ${labelOf(1)}.`;
+    ? `${n} round${n === 1 ? "" : "s"} + wrap-up (${turns + 1} replies max)`
+    : `${n} round${n === 1 ? "" : "s"} (${turns} replies, ends with ${labelOf(1)})`;
+  refreshMoreOptionsSummary();
 }
+
+function refreshMoreOptionsSummary() {
+  const bits = [];
+  if (($("input[name=place]:checked") || {}).value === "after") bits.push("note after reply");
+  if (($("input[name=onMaxRounds]:checked") || {}).value === "final_handoff") bits.push("final wrap-up");
+  const sm = ($("input[name=stopMode]:checked") || {}).value || "off";
+  const sa = ($("input[name=stopAct]:checked") || {}).value || "pause";
+  if (sm !== "off") bits.push(`early finish: ${sm === "first" ? "First only" : "any"} \u2192 ${sa}`);
+  if (!$("#saveCode").checked) bits.push("code saving off");
+  $("#moreOptionsSummary").textContent = bits.length ? `(${bits.join(" · ")})` : "(defaults)";
+}
+
 function refreshStopUI() {
   const wrap = ($("input[name=onMaxRounds]:checked") || {}).value === "final_handoff";
   const mode = ($("input[name=stopMode]:checked") || {}).value || "off";
@@ -670,16 +1064,42 @@ function refreshStopUI() {
   const badge = $("#stopSentBadge");
   if (badge) {
     const sent = mode !== "off" && inject;
-    badge.textContent = sent ? "Sent to AI" : "Not sent";
-    badge.className = "badge " + (sent ? "sent" : "nots");
+    badge.classList.toggle("hidden", !sent);
   }
   refreshRounds();
 }
-function refreshDots() {
+
+function refreshSummaryBar() {
   const test = $("#testMode").checked;
-  const badLink = !test && [0, 1].some(i => !siteKey($("#link" + i).value));
-  $("#dot-conv").classList.toggle("hidden", !badLink);
-  $("#dot-prompt").classList.toggle("hidden", !!($("#prompt").value.trim() || files.length));
+  const missing = [];
+  if (!test && !siteKey($("#link0").value)) missing.push("First link");
+  if (!test && !siteKey($("#link1").value)) missing.push("Second link");
+  if (!$("#prompt").value.trim() && !files.length) missing.push("Opening prompt");
+  const bar = $("#barSummary");
+  if (missing.length) {
+    bar.textContent = (showProblems ? "Fix before starting: " : "Still needed: ") + missing.join(", ") + ".";
+    bar.classList.toggle("has-problems", showProblems);
+  } else {
+    bar.textContent = `Ready · ${labelOf(0)} ↔ ${labelOf(1)} · ${$("#roundsResult").textContent}`;
+    bar.classList.remove("has-problems");
+  }
+}
+
+function refreshModeBadges() {
+  const b = gatherBrowser();
+  const test = $("#testMode").checked;
+  const changed = Object.keys(BROWSER_PROVEN).filter(k => b[k] !== BROWSER_PROVEN[k]).length;
+  const tagParts = [];
+  if (changed) tagParts.push(`${changed} new`);
+  if (test) tagParts.push("Test");
+  $("#settingsTag").textContent = tagParts.length ? `(${tagParts.join(", ")})` : "";
+
+  const modeBits = [];
+  if (test) modeBits.push("TEST MODE (fake AI)");
+  if (b.browser === "connect") modeBits.push("Connect :9222");
+  const mb = $("#modeBadge");
+  mb.textContent = modeBits.join(" · ");
+  mb.classList.toggle("hidden", !modeBits.length);
 }
 
 function mirror() {
@@ -693,24 +1113,26 @@ async function sameToggle(kind) {
       a.value = b.value;
   }
   b.disabled = box.checked;
-  $(`#${kind.toLowerCase()}Help1`).textContent = box.checked ? "Same as First (see the toggle below)." :
+  $(`#${kind.toLowerCase()}Help1`).textContent = box.checked ? "Same as First (see toggle below)." :
     kind === "Setup" ? "Sent once to this AI before round 1. Its reply is saved, not passed on. Leave empty to skip."
-                     : "Added to every reply passed to this AI. Empty = replies go through exactly as copied.";
+                     : "Added to every reply passed to this AI. Empty = replies go through as copied.";
+  if (box.checked) { $("#extra0").open = true; $("#extra1").open = true; }
   mirror();
+  syncExtraSummary();
 }
 $("#sameSetup").onchange = () => sameToggle("Setup");
 $("#sameNote").onchange = () => sameToggle("Note");
-$("#testMode").onchange = refreshLabels;
-$("#resetTimeouts").onclick = () => { [0, 1].forEach(i => $("#tmo" + i).dataset.auto = "1"); refreshLabels(); };
-$("#prompt").oninput = refreshDots;
+$("#testMode").onchange = () => { refreshLabels(); doPreview().catch(() => {}); };
+$("#prompt").oninput = refreshSummaryBar;
 $("#rounds").oninput = refreshRounds;
-$$("input[name=onMaxRounds], input[name=stopMode]").forEach(el => el.addEventListener("change", refreshStopUI));
+$$("input[name=place], input[name=onMaxRounds], input[name=stopMode], input[name=stopAct]").forEach(el => el.addEventListener("change", refreshStopUI));
 $("#stopInject").onchange = refreshStopUI;
+$("#saveCode").onchange = refreshMoreOptionsSummary;
 
 // --------------------------- files ----------------------------
 function readFile(file) { return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsText(file); }); }
 $("#loadPrompt").onclick = () => $("#promptFile").click();
-$("#promptFile").onchange = async e => { const f = e.target.files[0]; if (f) $("#prompt").value = await readFile(f); e.target.value = ""; refreshDots(); };
+$("#promptFile").onchange = async e => { const f = e.target.files[0]; if (f) $("#prompt").value = await readFile(f); e.target.value = ""; refreshSummaryBar(); };
 $("#addFiles").onclick = () => $("#includeFiles").click();
 $("#includeFiles").onchange = async e => {
   for (const f of e.target.files) {
@@ -722,9 +1144,9 @@ $("#includeFiles").onchange = async e => {
 function drawFiles() {
   $("#fileList").innerHTML = files.length ? files.map((f, i) =>
     `<div><span>${esc(f.name)} <span class="small">${f.text.length.toLocaleString()} chars</span></span>
-     <button class="btn small" data-rm="${i}">Remove</button></div>`).join("") : '<div class="small">None</div>';
+     <button class="btn small" type="button" data-rm="${i}">Remove</button></div>`).join("") : '<div class="small">None</div>';
   $$("[data-rm]").forEach(b => b.onclick = () => { files.splice(+b.dataset.rm, 1); drawFiles(); });
-  refreshDots();
+  refreshSummaryBar();
 }
 
 // ------------------------ settings io -------------------------
@@ -767,9 +1189,7 @@ function fill(body) {
   });
   $("#runName").value = s.name || "";
   $(`input[name=place][value=${s.note_placement === "after" ? "after" : "before"}]`).checked = true;
-  // Older settings stored extra rounds after a round 0 (old 3 = 4 rounds).
   $("#rounds").value = s.rounds_total ?? (s.rounds != null ? +s.rounds + 1 : 1);
-  refreshRounds();
   $("#prompt").value = s.prompt || "";
   const hadStopMode = Object.prototype.hasOwnProperty.call(s, "stop_mode");
   const legacyPhrase = !hadStopMode && (s.stop_phrase || "").trim();
@@ -792,7 +1212,7 @@ function fill(body) {
   files = body.files || [];
   $("#sameSetup").checked = !!ui.same_setup; $("#sameNote").checked = !!ui.same_note;
   $("#setup1").disabled = $("#sameSetup").checked; $("#note1").disabled = $("#sameNote").checked;
-  drawFiles(); refreshLabels();
+  drawFiles(); refreshLabels(); syncExtraSummary(true);
 }
 
 // ----------------------- browser options ----------------------
@@ -812,17 +1232,12 @@ function fillBrowser(b) {
   set("b_entry", b.entry); set("b_wait", b.wait);
   $("#b_inactivity").value = Math.round((b.inactivity || 0) / 60);
   $("#b_confirm").checked = !!b.confirm_send; $("#b_ready").checked = !!b.readiness;
-  refreshBrowserTag();
-}
-function refreshBrowserTag() {
-  const b = gatherBrowser();
-  const changed = Object.keys(BROWSER_PROVEN).filter(k => b[k] !== BROWSER_PROVEN[k]).length;
-  $("#browserTag").textContent = changed ? `(${changed} new)` : "(all proven)";
+  refreshModeBadges();
 }
 let warnTimer = null;
-$("#sub-browser").addEventListener("change", () => {
-  refreshBrowserTag();
-  clearTimeout(warnTimer); warnTimer = setTimeout(() => doPreview().catch(() => {}), 300);
+$("#settingsBody").addEventListener("change", () => {
+  refreshModeBadges();
+  clearTimeout(warnTimer); warnTimer = setTimeout(() => doPreview().catch(() => {}), 250);
 });
 $("#resetBrowser").onclick = () => { fillBrowser(BROWSER_PROVEN); doPreview().catch(() => {}); };
 
@@ -842,11 +1257,8 @@ $("#toastUndo").onclick = () => {
   if (undoSnap) fill(undoSnap);
   undoSnap = null; $("#toast").classList.add("hidden");
 };
-function changeWithUndo(text, fn) { const snap = snapshot(); fn(); refreshLabels(); drawFiles(); refreshBrowserTag(); toast(text + ".", snap); }
+function changeWithUndo(text, fn) { const snap = snapshot(); fn(); refreshLabels(); drawFiles(); toast(text + ".", snap); }
 
-const RUN_DEFAULTS = {rounds_total: 1, note_placement: "before", stop_mode: "off", stop_phrase: "", stop_action: "pause",
-                      stop_inject: true, stop_line_only: true, final_handoff: false, final_handoff_note: "",
-                      pause_every_turn: false, save_code_blocks: true, test_mode: false};
 function setRunDefaults() {
   $("#rounds").value = 1;
   $("input[name=place][value=before]").checked = true;
@@ -866,8 +1278,9 @@ function timeoutsToSuggested() { [0, 1].forEach(i => $("#tmo" + i).dataset.auto 
 
 $("#clearAll").onclick = async () => {
   if (!await ask("Clear all settings, including the conversation links?\n\nRuns, presets and the last-run settings are not deleted. You can Undo for 10 seconds.", "Clear all")) return;
+  showProblems = false;
   changeWithUndo("All settings cleared", () => {
-    [0, 1].forEach(i => { $("#link" + i).value = ""; $("#setup" + i).value = ""; $("#note" + i).value = ""; });
+    [0, 1].forEach(i => { $("#link" + i).value = ""; $("#setup" + i).value = ""; $("#note" + i).value = ""; $("#extra" + i).open = false; });
     $("#prompt").value = ""; files = []; $("#runName").value = "";
     $("#sameSetup").checked = false; $("#sameNote").checked = false;
     $("#setup1").disabled = false; $("#note1").disabled = false;
@@ -883,6 +1296,7 @@ $("#loadLast").onclick = async () => {
     if (!s.last) { toast("No last-run settings saved yet.", null); return; }
     if (loadedJSON && JSON.stringify(gather()) !== loadedJSON &&
         !await ask("Replace your current settings with the last run's? You can Undo for 10 seconds.", "Replace")) return;
+    showProblems = false;
     const snap = snapshot(); fill(s.last); markLoaded(); toast("Loaded the last run's settings.", snap);
   } catch (e) { tell(e.message); }
 };
@@ -890,7 +1304,7 @@ $("#loadLast").onclick = async () => {
   if (e.target.id !== "clearCard" + i) return;
   changeWithUndo(`${NAMES[i]} cleared`, () => {
     $("#link" + i).value = ""; $("#setup" + i).value = ""; $("#note" + i).value = "";
-    $("#tmo" + i).dataset.auto = "1";
+    $("#tmo" + i).dataset.auto = "1"; $("#extra" + i).open = false;
   });
 }));
 $("#clearTexts").onclick = () => changeWithUndo("Setups and notes cleared (links kept)", () => {
@@ -898,7 +1312,6 @@ $("#clearTexts").onclick = () => changeWithUndo("Setups and notes cleared (links
 });
 $("#clearPrompt").onclick = () => changeWithUndo("Prompt cleared", () => { $("#prompt").value = ""; });
 $("#clearFiles").onclick = () => changeWithUndo("Included files removed", () => { files = []; });
-$("#resetRunOptions").onclick = () => changeWithUndo("Run options reset", setRunDefaults);
 
 // --------------------------- presets --------------------------
 async function loadPresets() {
@@ -910,48 +1323,57 @@ async function loadPresets() {
 }
 $("#presetLoad").onclick = async () => {
   const id = $("#presetSel").value; if (!id) return;
-  try { const d = await api(`/api/preset?id=${encodeURIComponent(id)}`); const snap = snapshot(); fill(d.body); markLoaded(); toast("Preset loaded.", snap); showSub("review"); }
+  try { const d = await api(`/api/preset?id=${encodeURIComponent(id)}`); showProblems = false; const snap = snapshot(); fill(d.body); markLoaded(); toast("Preset loaded.", snap); }
   catch (e) { tell(e.message); }
 };
 $("#presetSave").onclick = async () => {
   const name = await askText("Name for this preset (e.g. Code review):", $("#presetSel").selectedOptions[0]?.text.replace(/^\(.*\)$/, "") || "");
   if (!name) return;
-  try { const r = await api("/api/presets/save", {name, body: gather()}); await loadPresets(); $("#presetSel").value = r.id; }
+  try { const r = await api("/api/presets/save", {name, body: gather()}); await loadPresets(); $("#presetSel").value = r.id; toast("Preset saved.", null); }
   catch (e) { tell(e.message); }
 };
 $("#presetDel").onclick = async () => {
-  const id = $("#presetSel").value; if (!id) return;
-  if (!await ask("Delete this preset?", "Delete")) return;
-  await api("/api/presets/delete", {id}); loadPresets();
+  const id = $("#presetSel").value; if (!id) { toast("Select a preset first.", null); return; }
+  if (!await ask("Delete the selected preset permanently?", "Delete")) return;
+  await api("/api/presets/delete", {id}); loadPresets(); toast("Preset deleted.", null);
 };
 
-// --------------------------- preview --------------------------
+// --------------------------- preview & start --------------------------
 async function doPreview() {
   const p = await api("/api/preview", gather());
-  $("#dot-review").classList.toggle("hidden", !p.problems.length);
   $("#browserWarnings").innerHTML = (p.warnings || []).map(w => `<div class="warnbox">${esc(w)}</div>`).join("");
-  $("#barSummary").textContent = p.problems.length ? `${p.problems.length} thing(s) to fix before starting. See Review.` : p.summary;
   $("#preview").innerHTML =
     (p.problems.length ? `<div class="problems"><b>Fix before starting:</b><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "") +
     `<div class="banner">${esc(p.summary)}</div>` +
     (p.warnings || []).map(w => `<div class="warnbox">${esc(w)}</div>`).join("") +
     `<div class="lbl" style="margin-top:12px">What each AI will receive</div>` +
     p.messages.map(m => `<div class="msg"><div class="head"><span>To <b>${esc(m.to)}</b></span><span>${esc(m.when)}</span></div><pre>${esc(m.text)}</pre></div>`).join("") +
-    `<div class="help">Placeholders in [brackets] stand for the real replies.</div>`;
+    `<div class="help" style="margin-top:8px">Placeholders in [brackets] stand for the real replies.</div>`;
   return p;
 }
 
-$("#startBtn").onclick = async () => {
+$("#toReview").onclick = async () => {
+  showProblems = true;
+  refreshSummaryBar();
+  previewModal.open();
+  try { await doPreview(); }
+  catch (e) { $("#preview").innerHTML = `<div class="problems">${esc(e.message)}</div>`; }
+};
+
+async function startRelay() {
   const btn = $("#startBtn");
   btn.disabled = true;
+  showProblems = true;
+  refreshSummaryBar();
   try {
     const p = await doPreview();
-    if (p.problems.length) { showSub("review"); return; }
+    if (p.problems.length) { previewModal.open(); return; }
+    previewModal.close();
     const willClose = current.can_close && current.status?.browser_open && TERMINAL.includes(current.status?.state);
     const note = willClose ? "\n\nThe previous run's browser window will be closed first." : "";
     if (!await ask(p.summary + note + "\n\nStart now?", "Start relay")) return;
     await api("/api/start", gather());
-    pendingShownFor = null; pauseRequested = false; transcriptSize = -1;
+    pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
     liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
     showTab("run"); poll();
   } catch (e) {
@@ -961,7 +1383,7 @@ $("#startBtn").onclick = async () => {
           const cr = await api("/api/cleanup", {include_connect_chrome: true});
           toast(`Cleaned up ${cr.closed_relays || 0} relay process(es) and ${cr.closed_chrome || 0} Chrome process(es).`, null);
           await api("/api/start", gather());
-          pendingShownFor = null; pauseRequested = false; transcriptSize = -1;
+          pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
           liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
           showTab("run"); poll();
           return;
@@ -972,7 +1394,9 @@ $("#startBtn").onclick = async () => {
     tell(e.message + (e.data?.problems ? "\n\n" + e.data.problems.join("\n") : ""));
   }
   finally { btn.disabled = false; }
-};
+}
+$("#startBtn").onclick = startRelay;
+$("#previewStartBtn").onclick = startRelay;
 
 // ---------------------------- run -----------------------------
 const STATE_TEXT = {
@@ -1001,9 +1425,9 @@ function drawChips(st) {
         if (st.inactivity) text += ` · no change ${clock(st.quiet || 0)} of ${clock(st.inactivity)}`;
         else if ((st.quiet || 0) >= 60) text += ` · no change ${clock(st.quiet)}`;
       }
-      else if (st.phase === "sending") { cls = "active"; text = "Sending"; }
-      else if (st.phase === "checking") { cls = "active"; text = "Checking before sending"; }
-      else { cls = "active"; text = STATE_TEXT[st.state] || ""; }
+      else if (st.phase === "sending") { cls = "active"; text = "Sending…"; }
+      else if (st.phase === "checking") { cls = "active"; text = "Checking before sending…"; }
+      else { cls = "active"; text = STATE_TEXT[st.state] || "…"; }
     }
     return `<div class="chip ${cls}"><b>${esc(lab)}</b><span>${esc(text)}</span></div>`;
   }).join("");
@@ -1012,21 +1436,26 @@ function drawChips(st) {
 function drawRun() {
   const st = current.status || {}, state = st.state;
   const live = current.alive;
-  $("#pill").textContent = current.run ? (STATE_TEXT[state] || state || "") + (live || TERMINAL.includes(state) || !state ? "" : " (process ended)") : "Idle";
+  $("#pill").textContent = current.run ? (STATE_TEXT[state] || state || "…") + (live || TERMINAL.includes(state) || !state ? "" : " (process ended)") : "Idle";
   $("#banner").className = "banner" + (["failed", "send_failed", "read_failed"].includes(state) ? " warn" : "");
   const roundInfo = st.round != null
     ? ` · round ${st.round}${st.rounds_total ? " of " + st.rounds_total : ""}`
     : (st.rounds_total ? ` · ${st.rounds_total} round(s)` : "");
   $("#banner").innerHTML = current.run
-    ? `<b>${esc(STATE_TEXT[state] || state || "")}</b> · ${esc(st.detail || "")}<div class="small">Run ${esc(current.run)}${roundInfo}</div>`
+    ? `<b>${esc(STATE_TEXT[state] || state || "…")}</b> · ${esc(st.detail || "")}<div class="small">Run ${esc(current.run)}${roundInfo}</div>`
     : "<b>No run yet.</b> Start one from Setup.";
   drawChips(st);
   $("#captureWarn").classList.toggle("hidden", !(live && state === "running" && st.capturing));
 
   const running = live && ["starting", "running"].includes(state);
+  if (typeof current.pause_requested === "boolean") pauseRequested = current.pause_requested;
+  if (typeof current.stop_requested === "boolean") stopRequested = current.stop_requested;
   $("#pauseBtn").disabled = !running;
   $("#pauseBtn").textContent = pauseRequested ? "Cancel pause" : "Pause at next handoff";
+  $("#pauseBtn").setAttribute("aria-pressed", String(Boolean(running && pauseRequested)));
   $("#stopBtn").disabled = !running;
+  $("#stopBtn").textContent = stopRequested ? "Cancel stop" : "Stop at next handoff";
+  $("#stopBtn").setAttribute("aria-pressed", String(Boolean(running && stopRequested)));
   $("#showTabRunBtn").disabled = !(live && state === "running" && st.can_show_tab);
   const activeRun = live && !TERMINAL.includes(state);
   $("#liveRoundsRow").classList.toggle("hidden", !activeRun);
@@ -1044,25 +1473,30 @@ function drawRun() {
   } else if (liveRoundsFor && liveRoundsFor !== current.run) {
     $("#roundsLiveNote").textContent = "";
   }
-  (function readiness() {
-    const nr = live && state === "not_ready";
-    $("#readyPanel").classList.toggle("hidden", !nr);
-    if (nr) $("#readyList").innerHTML = (st.readiness || []).map(x =>
-      `<div class="chip ${x.state === "ready" ? "" : "need"}" style="margin-bottom:6px"><b>${esc(x.label)}: ${esc(x.state.replace("_", " "))}</b><span>${esc(x.detail)}</span></div>`).join("");
-  })();
+
+  const nr = live && state === "not_ready";
+  $("#readyPanel").classList.toggle("hidden", !nr);
+  if (nr) $("#readyList").innerHTML = (st.readiness || []).map(x =>
+    `<div class="chip ${x.state === "ready" ? "" : "need"}" style="margin-bottom:6px"><b>${esc(x.label)}: ${esc(x.state.replace("_", " "))}</b><span>${esc(x.detail)}</span></div>`).join("");
+
   const waitingClose = current.can_close && st.browser_open && TERMINAL.includes(state);
   $("#closeBtn").disabled = !waitingClose;
   const inst = current.instances || {};
   const chromeOpen = (inst.chrome || 0) > 0;
+  const hasInstances = (inst.relays || 0) > 0 || chromeOpen || live || waitingClose;
   $$("[data-browser-dot]").forEach(d => d.classList.toggle("hidden", !chromeOpen));
-  $("#cleanupBtn").disabled = !((inst.relays || 0) > 0 || chromeOpen || live || waitingClose);
-  $("#runNote").textContent = pauseRequested && state === "running"
-    ? "Will pause before the next handoff."
-    : (waitingClose
-      ? "Chrome is still open from this run. Close it here, or start a new run."
-      : (!live && (inst.chrome || 0) > 0
-        ? `Dedicated Chrome is open (${inst.chrome} process${inst.chrome === 1 ? "" : "es"}).`
-        : ""));
+  $("#browserRunSr").textContent = chromeOpen ? " (dedicated Chrome running)" : "";
+  $("#cleanupBtn").disabled = !hasInstances;
+  $("#headerCleanupBtn").classList.toggle("hidden", !hasInstances);
+  $("#runNote").textContent = stopRequested && running
+    ? "Will stop cleanly after the current turn finishes."
+    : (pauseRequested && running
+      ? "Will pause before the next handoff."
+      : (waitingClose
+        ? "Chrome is still open from this run. Close it here, or start a new run."
+        : (!live && chromeOpen
+          ? `Dedicated Chrome is open (${inst.chrome} process${inst.chrome === 1 ? "" : "es"}).`
+          : "")));
 
   const paused = live && state === "paused";
   $("#pausedPanel").classList.toggle("hidden", !paused);
@@ -1072,30 +1506,57 @@ function drawRun() {
     $("#pendingMsg").value = st.pending_message || "";
     $("#pendingMsg").dataset.orig = st.pending_message || "";
     $("#pausedNotes").innerHTML = (st.notes || []).map((n, i) => `
-      <div class="field"><label>${NAMES[i]}'s handoff note <span class="badge sent">Sent to AI</span></label>
+      <div class="field"><label for="pnote${i}">${NAMES[i]}'s handoff note <span class="badge sent">Sent to AI</span></label>
       <textarea class="sent" id="pnote${i}" style="min-height:55px">${esc(n)}</textarea>${chips("pnote" + i)}</div>`).join("");
     $("#pausedTimeouts").innerHTML = (st.timeouts || []).map((t, i) =>
-      `<span>${esc((runLabels[current.run] || NAMES)[i] || NAMES[i])}: <input type="number" min="1" id="ptmo${i}" value="${Math.round(t / 60)}"> min</span>`).join("");
+      `<label for="ptmo${i}">${esc((runLabels[current.run] || NAMES)[i] || NAMES[i])}: <input type="number" min="1" id="ptmo${i}" value="${Math.round(t / 60)}"> min</label>`).join("");
   }
 
   const failed = live && ["send_failed", "read_failed"].includes(state);
   $("#failPanel").classList.toggle("hidden", !failed);
   if (failed) {
     const send = state === "send_failed";
-    $("#failTitle").textContent = send ? `Send to ${st.label} failed: outcome unknown` : `Reading ${st.label} failed`;
-    $("#failError").textContent = (st.error || "") + (send ? "  Check the conversation tab, then choose." : "  Retrying a read is always safe.");
+    const reason = st.read_reason || "";
+    const READ_TITLES = {
+      still_working: `${st.label} appears to still be generating`,
+      cant_read: `Can't read ${st.label}'s reply from the page`,
+      capture_failed: `Capturing ${st.label}'s reply failed`,
+      needs_attention: `${st.label} needs your attention on the tab`,
+    };
+    $("#failTitle").textContent = send
+      ? `Send to ${st.label} failed: outcome unknown`
+      : (READ_TITLES[reason] || `Reading ${st.label} failed`);
+    $("#failError").textContent = send
+      ? ((st.error || "") + " Check the conversation tab first, then choose.")
+      : (st.read_hint || st.error || "Reading failed.");
+    $("#failMeta").textContent = send ? "" : (`Details: ${st.error || ""}` + (st.poll_status ? ` · Last status: ${st.poll_status}` : ""));
+    $("#failMeta").classList.toggle("hidden", send || !st.error);
     $("#sendFailBtns").classList.toggle("hidden", !send);
-    $("#readFailBtns").classList.toggle("hidden", send);
-    $("#retryWait").classList.toggle("hidden", send);
-    if (!send && $("#retryMinutes").dataset.for !== st.updated) {
-      $("#retryMinutes").dataset.for = st.updated;
-      $("#retryMinutes").value = Math.max(1, Math.round((st.timeout || 600) / 60));
-      $("#retryMinutes").dataset.orig = $("#retryMinutes").value;
-      $("#retryPersist").checked = false;
+    $("#readFailBox").classList.toggle("hidden", send);
+    if (!send) {
+      const waitFirst = reason === "still_working";
+      $("#readNowBtn").classList.toggle("primary", !waitFirst);
+      $("#retryBtn").classList.toggle("primary", waitFirst);
+      const afterSend = !String(st.when || "").startsWith("before");
+      $("#pasteReplyDetails").classList.toggle("hidden", !afterSend);
+      if (failShownFor !== st.updated) {
+        failShownFor = st.updated;
+        $("#retryMinutes").dataset.for = st.updated;
+        $("#retryMinutes").value = Math.max(1, Math.round((st.timeout || 600) / 60));
+        $("#retryMinutes").dataset.orig = $("#retryMinutes").value;
+        $("#retryPersist").checked = false;
+        $("#pastedReply").value = "";
+        $("#pasteReplyDetails").open = afterSend && (reason === "cant_read" || reason === "capture_failed");
+      }
     }
     $("#skipHelp").textContent = send ? "" :
       `Skip passes "[No reply from ${st.label} this turn. It was skipped.]" to the next AI instead of a reply` +
       (String(st.when || "").startsWith("before") ? ", and nothing is sent to " + st.label + "." : ".");
+  }
+
+  if (["failed", "send_failed", "read_failed", "not_ready"].includes(state) && autoLogFor !== `${current.run}:${state}:${st.updated}`) {
+    autoLogFor = `${current.run}:${state}:${st.updated}`;
+    $("#logDetails").open = true;
   }
 }
 
@@ -1116,17 +1577,34 @@ $$("[data-open-browser]").forEach(b => b.onclick = async () => {
   } catch (e) { tell(e.message); }
   finally { btns.forEach(x => x.disabled = false); }
 });
-$("#pauseBtn").onclick = async () => { pauseRequested = !pauseRequested; await api(pauseRequested ? "/api/pause" : "/api/unpause", {}); drawRun(); };
-$("#stopBtn").onclick = async () => { if (await ask("Stop at the next handoff? The current turn finishes first.", "Stop")) { await api("/api/stop", {}); $("#runNote").textContent = "Will stop at the next handoff."; } };
-$("#closeBtn").onclick = async () => { try { await api("/api/close", {}); } catch (e) { tell(e.message); } poll(); };
-$("#cleanupBtn").onclick = async () => {
+
+async function runCleanup() {
   if (!await ask("Stop any lingering relay runs and close dedicated Chrome windows (browser_profiles/chrome)?\n\nYour regular Chrome windows are not touched.", "Clean up instances")) return;
   try {
     const r = await api("/api/cleanup", {include_connect_chrome: true});
     toast(`Cleaned up ${r.closed_relays || 0} relay process(es) and ${r.closed_chrome || 0} Chrome process(es).`, null);
   } catch (e) { tell(e.message); }
   poll();
+}
+$("#cleanupBtn").onclick = runCleanup;
+$("#headerCleanupBtn").onclick = runCleanup;
+
+$("#pauseBtn").onclick = async () => { pauseRequested = !pauseRequested; await api(pauseRequested ? "/api/pause" : "/api/unpause", {}); drawRun(); };
+$("#stopBtn").onclick = async () => {
+  if (stopRequested) {
+    stopRequested = false;
+    await api("/api/unstop", {});
+    drawRun();
+    return;
+  }
+  if (await ask("Stop cleanly after the current turn finishes?\n\nYour transcript and saved code so far are kept. You can also click Cancel stop before the turn ends.", "Stop after turn")) {
+    stopRequested = true;
+    await api("/api/stop", {});
+    drawRun();
+  }
 };
+$("#closeBtn").onclick = async () => { try { await api("/api/close", {}); } catch (e) { tell(e.message); } poll(); };
+
 async function updateLiveRounds(payload) {
   try {
     const res = await api("/api/rounds", payload);
@@ -1160,9 +1638,17 @@ $("#revertNotes").onclick = () => {
 };
 $("#checkAgainBtn").onclick = () => cmd("check_again");
 $("#startAnywayBtn").onclick = async () => await ask("Start even though not every conversation looks ready?", "Start anyway") && cmd("start_anyway");
-$("#endPausedBtn").onclick = async () => await ask("End the run here?", "End run") && cmd("end");
-$$("[data-end]").forEach(b => b.onclick = async () => await ask("End the run here?", "End run") && cmd("end"));
+const END_CONFIRM = "End the relay here?\n\nNothing more will be sent. Your transcript and saved code so far are kept, and your web chats are not deleted.";
+$("#endPausedBtn").onclick = async () => await ask(END_CONFIRM, "End run") && cmd("end");
+$$("[data-end]").forEach(b => b.onclick = async () => await ask(END_CONFIRM, "End run") && cmd("end"));
 $("#showTabBtn").onclick = () => cmd("show_tab");
+$("#showTabReadBtn").onclick = () => cmd("show_tab");
+$("#readNowBtn").onclick = () => cmd("read_now");
+$("#usePastedBtn").onclick = () => {
+  const txt = $("#pastedReply").value;
+  if (!txt.trim()) { tell("Paste the reply text from the Chrome tab first."); return; }
+  cmd("paste_reply", {message: txt});
+};
 $("#resendBtn").onclick = async () => await ask("Only resend if you checked the tab and the message is NOT there. Resend?", "Resend") && cmd("resend");
 $("#wasSentBtn").onclick = () => cmd("was_sent");
 $("#retryBtn").onclick = () => {
@@ -1180,7 +1666,7 @@ const TERM_LABEL = {
   failed: "failed",
 };
 
-// ---- live transcript (renders the run's transcript.md) ----
+// ---- live transcript & log ----
 function renderTranscript(text) {
   const parts = text.split(/^## /m).slice(1);
   if (!parts.length) return '<div class="small">Nothing yet.</div>';
@@ -1229,7 +1715,11 @@ async function poll() {
         box.textContent += l.text; if (atEnd) box.scrollTop = box.scrollHeight;
       }
       logOffset = l.offset;
+      const lineCount = $("#log").textContent ? $("#log").textContent.trim().split("\n").length : 0;
+      $("#logSummary").textContent = lineCount ? `(${lineCount} line${lineCount === 1 ? "" : "s"})` : "(empty)";
       await refreshTranscript();
+    } else {
+      $("#logSummary").textContent = "(empty)";
     }
   } catch (e) { $("#pill").textContent = "Server not reachable"; }
 }
@@ -1238,11 +1728,14 @@ async function poll() {
 async function loadRuns() {
   const {runs} = await api("/api/runs");
   $("#runList").innerHTML = runs.length ? runs.map(r => `
-    <button data-run="${esc(r.id)}"><b>${esc(r.name || r.id.slice(0, 17))}</b>${r.test ? ' <span class="small">[test]</span>' : ""}
+    <button type="button" data-run="${esc(r.id)}" aria-current="false"><b>${esc(r.name || r.id.slice(0, 17))}</b>${r.test ? ' <span class="small">[test]</span>' : ""}
     <div class="small">${esc(r.id.slice(0, 17).replace("_", " "))} · ${esc(TERM_LABEL[r.termination] || r.state)}${r.minutes != null ? ` · ${r.minutes} min` : ""}</div>
     <div class="small">${esc((r.labels || []).join(" \u2194 "))} · ${r.rounds ?? "?"} round(s)</div></button>`).join("")
     : '<div class="small" style="padding:10px">No runs yet.</div>';
-  $$("[data-run]").forEach(b => b.onclick = () => { $$("[data-run]").forEach(x => x.classList.toggle("on", x === b)); openRun(b.dataset.run); });
+  $$("[data-run]").forEach(b => b.onclick = () => {
+    $$("[data-run]").forEach(x => x.setAttribute("aria-current", x === b ? "true" : "false"));
+    openRun(b.dataset.run);
+  });
 }
 $("#refreshRuns").onclick = loadRuns;
 
@@ -1251,16 +1744,16 @@ async function openRun(id) {
   const s = d.settings || {};
   const lab = i => { const l = (s.positions || [])[i]?.link || ""; return `${NAMES[i]} (${siteNameFor(l, s.test_mode)})`; };
   const sentAt = {};
-  const R = n => n == null ? n : n + (s.rounds_total == null ? 1 : 0);   // old runs counted from 0
+  const R = n => n == null ? n : n + (s.rounds_total == null ? 1 : 0);
   const ev = d.events.map((e, idx) => {
     const who = e.position != null ? lab(e.position) : "";
     const took = () => { const t0 = sentAt[e.position]; return t0 ? ` · took ${mins((new Date(e.t) - new Date(t0)) / 1000)}` : ""; };
     switch (e.type) {
       case "run_start": return `<div class="ev">Run started ${esc(e.t)}</div>`;
       case "sent": sentAt[e.position] = e.t; return `<details class="msg"><summary>Sent to ${esc(who)} · ${e.kind === "setup" ? "setup" : (e.kind === "final_review" ? "final wrap-up" : "round " + R(e.round))}${e.confirmed_by_you ? " · you confirmed it was sent" : ""}</summary><pre>${esc(e.text)}</pre></details>`;
-      case "setup_reply": return `<div class="msg"><div class="head"><span>Setup reply · <b>${esc(who)}</b>${took()}</span><span>${esc(e.t)}</span></div><pre>${esc(e.text)}</pre></div>`;
-      case "reply": return `<div class="msg"><div class="head"><span>${e.kind === "final_review" ? "Final wrap-up" : "Round " + R(e.round)} · <b>${esc(who)}</b>${took()}</span>
-        <span>${esc(e.t)} <button class="btn small" data-cont="${idx}" title="Load this run's settings with this reply as the new Opening prompt, then jump to Conversations so you can check who goes First">Continue from here</button></span></div><pre>${esc(e.text)}</pre></div>`;
+      case "setup_reply": return `<div class="msg"><div class="head"><span>Setup reply · <b>${esc(who)}</b>${e.pasted_by_you ? " · pasted by you" : ""}${took()}</span><span>${esc(e.t)}</span></div><pre>${esc(e.text)}</pre></div>`;
+      case "reply": return `<div class="msg"><div class="head"><span>${e.kind === "final_review" ? "Final wrap-up" : "Round " + R(e.round)} · <b>${esc(who)}</b>${e.pasted_by_you ? " · pasted by you" : ""}${took()}</span>
+        <span>${esc(e.t)} <button class="btn small" type="button" data-cont="${idx}" title="Load this run's settings with this reply as the new Opening prompt">Continue from here</button></span></div><pre>${esc(e.text)}</pre></div>`;
       case "skipped": return `<div class="msg skip"><div class="head"><span>Round ${R(e.round) ?? "setup"} · <b>${esc(who)}</b> · skipped by you</span></div><pre>${esc(e.text)}</pre></div>`;
       case "edited": return `<div class="ev you">Handoff to ${esc(who)} edited by you.<details><summary>Original</summary><pre>${esc(e.original)}</pre></details><details><summary>Sent</summary><pre>${esc(e.sent)}</pre></details></div>`;
       case "note_changed": return `<div class="ev you">Handoff notes changed by you (round ${R(e.round)}): ${esc(JSON.stringify(e.after))}</div>`;
@@ -1282,19 +1775,20 @@ async function openRun(id) {
     }
   }).join("");
   $("#runDetail").innerHTML = `
-    <div class="row"><h2 style="margin:0;font-size:15px">${esc(s.name || d.id)}</h2>
-      <button class="btn" id="againBtn" style="margin-left:auto" title="Load this run's links, notes, options, and files into Setup and jump to Review &amp; start (nothing starts automatically)">Run again</button></div>
+    <div class="row"><h2 style="margin:0;font-size:15.5px">${esc(s.name || d.id)}</h2>
+      <button class="btn" type="button" id="againBtn" style="margin-left:auto">Run again</button></div>
     <div class="small" style="margin:4px 0 10px">${esc(d.id)} · ${esc(TERM_LABEL[d.status.termination] || d.status.state || "")} · ${d.status.rounds_total ?? s.rounds_total ?? (+s.rounds + 1)} round(s)${s.test_mode ? " · test mode" : ""}</div>
     <div class="small" style="margin:-6px 0 10px">Browser: ${esc(Object.entries({...BROWSER_PROVEN, ...(s.browser || {})}).filter(([k, v]) => v !== BROWSER_PROVEN[k]).map(([k, v]) => k + "=" + v).join(", ") || "all proven")}</div>
-    ${d.code.length ? `<div class="field"><div class="lbl">Saved code</div>${d.code.map(c => `<button class="btn small" style="margin:2px" data-code="${esc(c)}" title="View this saved code block below">${esc(c)}</button>`).join("")}<pre class="log hidden" id="codeView" style="margin-top:6px"></pre></div>` : ""}
+    ${d.code.length ? `<div class="field"><div class="lbl">Saved code</div>${d.code.map(c => `<button class="btn small" type="button" style="margin:2px" data-code="${esc(c)}">${esc(c)}</button>`).join("")}<pre class="log hidden" id="codeView" style="margin-top:6px"></pre></div>` : ""}
     <div class="msg"><div class="head"><b>Opening prompt</b></div><pre>${esc(s.prompt || "")}${s.include_files?.length ? "\n\n[+ " + s.include_files.length + " included file(s)]" : ""}</pre></div>
     ${ev}`;
-  $("#againBtn").onclick = () => { fill({settings: s, files: d.inputs || [], ui: {}}); showTab("setup"); showSub("review"); };
+  $("#againBtn").onclick = () => { showProblems = false; fill({settings: s, files: d.inputs || [], ui: {}}); showTab("setup"); previewModal.open(); doPreview().catch(() => {}); };
   $$("[data-cont]").forEach(b => b.onclick = () => {
+    showProblems = false;
     fill({settings: {...s, prompt: d.events[+b.dataset.cont].text, include_files: []}, files: [], ui: {}});
     $("#runName").value = (s.name ? s.name + "-" : "") + "continued";
-    showTab("setup"); showSub("conv");
-    tell("Loaded that reply as the opening prompt. Check who should go First, then Review and Start.");
+    showTab("setup");
+    tell("Loaded that reply as the opening prompt. Check who should go First, then Start relay.");
   });
   $$("[data-code]").forEach(b => b.onclick = async () => {
     const c = await api(`/api/code?run=${encodeURIComponent(d.id)}&file=${encodeURIComponent(b.dataset.code)}`);

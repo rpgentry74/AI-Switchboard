@@ -29,16 +29,18 @@ def _compile_url_check(patterns):
     return lambda path: any(rx.search(path) for rx in compiled)
 
 
+def _load_single_spec(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    spec = dict(data)
+    spec["hosts"] = {h.lower() for h in data.get("hosts", [])}
+    spec["url_check"] = _compile_url_check(data.get("url_patterns", []))
+    spec["_file"] = Path(path).name
+    return spec
+
+
 def load_adapter_specs(adapters_dir=ADAPTERS_DIR):
     """Load site and variant specs from adapters/*.json."""
-    raw = []
-    for path in sorted(Path(adapters_dir).glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        spec = dict(data)
-        spec["hosts"] = {h.lower() for h in data.get("hosts", [])}
-        spec["url_check"] = _compile_url_check(data.get("url_patterns", []))
-        spec["_file"] = path.name
-        raw.append(spec)
+    raw = [_load_single_spec(path) for path in sorted(Path(adapters_dir).glob("*.json"))]
 
     by_key = {}
     variants = {}
@@ -64,6 +66,14 @@ FIXED_TIMEOUTS = {k: v["default_timeout"] for k, v in SITE_SPECS.items()} | {"te
 SITE_LABELS = {k: v["label"] for k, v in SITE_SPECS.items()} | {"test": "Test"}
 
 _SIGNED_OUT_RE = re.compile(r"^\s*(sign in|sign up|log in|log ?in|sign up for free)\s*$", re.I)
+
+
+class ReadIssue(RuntimeError):
+    """Structured read failure carrying a machine-readable reason."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason  # "still_working" | "cant_read" | "capture_failed" | "needs_attention"
 
 
 def site_for(link, test_mode=False):
@@ -583,6 +593,9 @@ class ProvenSite:
         self.send.CONVERSATION = link
         self.read.CONVERSATION = link
 
+    def reload_spec(self):
+        return False
+
     def open(self, page, link, front=True):
         self.use(link)
         self.opener(page, self.read, front)
@@ -654,6 +667,8 @@ class AdapterSite:
     """Site adapter driven by SITE_SPECS selectors and DOM-to-Markdown capture."""
 
     uses_clipboard = False
+    BLIND_FAIL_FAST_S = 20.0
+    ATTENTION_FAIL_FAST_S = 5.0
 
     def __init__(self, spec):
         self.spec = spec
@@ -670,9 +685,40 @@ class AdapterSite:
                 "stable_key": None,
                 "stable_since": None,
                 "last_poll_status": "",
+                "saw_thinking": False,
+                "blind_since": None,
             }
             self._page_state[pid] = st
         return st
+
+    def reset_poll_tracking(self, page):
+        st = self._state(page)
+        st["stable_key"] = None
+        st["stable_since"] = None
+        st["last_poll_status"] = ""
+        st["saw_thinking"] = False
+        st["blind_since"] = None
+
+    def reload_spec(self):
+        fname = self.spec.get("_file")
+        if not fname:
+            return False
+        path = ADAPTERS_DIR / fname
+        if not path.is_file():
+            return False
+        try:
+            new_spec = _load_single_spec(path)
+            if not new_spec.get("response_selectors") or not new_spec.get("input_selectors"):
+                return False
+            cur_cmp = {k: v for k, v in self.spec.items() if k != "url_check"}
+            new_cmp = {k: v for k, v in new_spec.items() if k != "url_check"}
+            if new_cmp != cur_cmp:
+                self.spec = new_spec
+                print(f"Reloaded adapter spec: {fname}", flush=True)
+                return True
+        except Exception:
+            pass
+        return False
 
     def _record_poll_status(self, page, msg):
         st = self._state(page)
@@ -748,10 +794,8 @@ class AdapterSite:
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"{self.spec['label']} is still generating a previous reply.")
             time.sleep(0.5)
+        self.reset_poll_tracking(page)
         st = self._state(page)
-        st["stable_key"] = None
-        st["stable_since"] = None
-        st["last_poll_status"] = ""
         if tc:
             if (
                 snap
@@ -872,12 +916,40 @@ class AdapterSite:
     def enter_alt(self, page, message, method):
         self._enter_and_send(page, message, method, wrap_entry_error=True)
 
+    def _check_tab_attention(self, page):
+        challenge = detect_challenge(page, self.spec["key"])
+        if challenge:
+            return challenge
+        if has_any_detector(page, self.spec.get("logged_out_detectors")):
+            return f"{self.spec['label']} appears signed out. Sign in on the tab first."
+        return None
+
+    def _note_blind_tick(self, page, st):
+        now = time.monotonic()
+        if st["blind_since"] is None:
+            st["blind_since"] = now
+            return
+        blind_for = now - st["blind_since"]
+        if blind_for >= self.ATTENTION_FAIL_FAST_S:
+            attn = self._check_tab_attention(page)
+            if attn:
+                raise ReadIssue("needs_attention", attn)
+        if st["saw_thinking"] and blind_for >= self.BLIND_FAIL_FAST_S:
+            status = st["last_poll_status"] or "count=0 text=0"
+            raise ReadIssue(
+                "cant_read",
+                f"{self.spec['label']} finished generating, but Switchboard couldn't read a reply ({status}). "
+                "The site's DOM/selectors may have changed.",
+            )
+
     def poll(self, page):
         st = self._state(page)
         thinking_sel = self._thinking_selector(page)
         if thinking_sel:
             st["stable_key"] = None
             st["stable_since"] = None
+            st["saw_thinking"] = True
+            st["blind_since"] = None
             self._record_poll_status(page, f"thinking ({thinking_sel})")
             return None
 
@@ -895,10 +967,12 @@ class AdapterSite:
                 st["stable_key"] = None
                 st["stable_since"] = None
                 self._record_poll_status(page, f"no turn element matching {tc['turn_selector']}")
+                self._note_blind_tick(page, st)
                 return None
             if turn_key == st["previous_key"]:
                 st["stable_key"] = None
                 st["stable_since"] = None
+                st["blind_since"] = None
                 self._record_poll_status(
                     page,
                     f"turn={turn_key} state={state} copy={copy_count} text={len(text)} (same as previous)",
@@ -907,6 +981,8 @@ class AdapterSite:
             if state != tc["complete_value"]:
                 st["stable_key"] = None
                 st["stable_since"] = None
+                st["saw_thinking"] = True
+                st["blind_since"] = None
                 self._record_poll_status(
                     page,
                     f"turn={turn_key} state={state} copy={copy_count} text={len(text)} (waiting for {tc['complete_value']})",
@@ -919,6 +995,7 @@ class AdapterSite:
                     page,
                     f"turn={turn_key} state={state} copy={copy_count} text={len(text)} (waiting for copy button)",
                 )
+                self._note_blind_tick(page, st)
                 return None
             if not text.strip():
                 st["stable_key"] = None
@@ -927,6 +1004,7 @@ class AdapterSite:
                     page,
                     f"turn={turn_key} state={state} copy={copy_count} text=0 (empty text)",
                 )
+                self._note_blind_tick(page, st)
                 return None
             key = turn_key
         else:
@@ -936,10 +1014,12 @@ class AdapterSite:
                 st["stable_key"] = None
                 st["stable_since"] = None
                 self._record_poll_status(page, f"count={int(snap.get('count') or 0)} text=0 (empty text)")
+                self._note_blind_tick(page, st)
                 return None
             if key == st["previous_key"]:
                 st["stable_key"] = None
                 st["stable_since"] = None
+                st["blind_since"] = None
                 self._record_poll_status(
                     page,
                     f"count={int(snap.get('count') or 0)} text={len(text)} (same as previous)",
@@ -949,9 +1029,12 @@ class AdapterSite:
         if st["last_sent_text"] and text.strip() == st["last_sent_text"].strip():
             st["stable_key"] = None
             st["stable_since"] = None
+            st["blind_since"] = None
             self._record_poll_status(page, f"text={len(text)} (matches prompt echo)")
             return None
 
+        st["blind_since"] = None
+        st["saw_thinking"] = True
         now = time.monotonic()
         if key != st["stable_key"]:
             st["stable_key"] = key
@@ -967,11 +1050,9 @@ class AdapterSite:
         return key, text
 
     def read_new(self, context, page, previous, timeout):
+        self.reset_poll_tracking(page)
         st = self._state(page)
         st["previous_key"] = previous
-        st["stable_key"] = None
-        st["stable_since"] = None
-        st["last_poll_status"] = ""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             found = self.poll(page)
@@ -983,6 +1064,80 @@ class AdapterSite:
             f"Timed out waiting for {self.spec['label']} reply."
             + (f" ({detail})" if detail else "")
         )
+
+    def read_now(self, context, page, previous, timeout=8.0):
+        """Hot-reload adapter selectors and check immediately without a long wait."""
+        self.reload_spec()
+        attn = self._check_tab_attention(page)
+        if attn:
+            raise ReadIssue("needs_attention", attn)
+        thinking_sel = self._thinking_selector(page)
+        if thinking_sel:
+            raise ReadIssue(
+                "still_working",
+                f"{self.spec['label']} is still generating ({thinking_sel}). Use 'Keep waiting' to give it more time.",
+            )
+        self.reset_poll_tracking(page)
+        st = self._state(page)
+        st["previous_key"] = previous
+        budget = max(float(timeout), float(self.spec.get("done_delay_s", 4.0)) + 2.5)
+        deadline = time.monotonic() + budget
+        while time.monotonic() < deadline:
+            found = self.poll(page)
+            if found and found[0] != previous:
+                return found[1]
+            time.sleep(0.35)
+        thinking_sel = self._thinking_selector(page)
+        status = self.last_poll_status(page)
+        if thinking_sel or "state=in_progress" in status:
+            raise ReadIssue(
+                "still_working",
+                f"{self.spec['label']} is still generating ({thinking_sel or status}). Use 'Keep waiting' to give it more time.",
+            )
+        raise ReadIssue(
+            "cant_read",
+            f"No readable new reply from {self.spec['label']} right now ({status or 'empty'}).",
+        )
+
+    def diagnose_read(self, page, error=None):
+        """Classify a read error as still_working, cant_read, capture_failed, or needs_attention."""
+        status = self.last_poll_status(page) if page is not None else ""
+        if isinstance(error, ReadIssue):
+            return {"reason": error.reason, "summary": str(error), "poll_status": status}
+        if page is not None:
+            attn = self._check_tab_attention(page)
+            if attn:
+                return {"reason": "needs_attention", "summary": attn, "poll_status": status}
+            thinking_sel = self._thinking_selector(page)
+            if thinking_sel:
+                return {
+                    "reason": "still_working",
+                    "summary": f"{self.spec['label']} appears to still be generating ({thinking_sel}).",
+                    "poll_status": status,
+                }
+        if any(tok in status for tok in ("thinking (", "state=in_progress", "stabilizing (")):
+            return {
+                "reason": "still_working",
+                "summary": f"{self.spec['label']} was still generating or updating when the wait ended ({status}).",
+                "poll_status": status,
+            }
+        if isinstance(error, TimeoutError):
+            if any(tok in status for tok in ("count=0", "empty text", "no turn element", "waiting for copy button", "same as previous")):
+                return {
+                    "reason": "cant_read",
+                    "summary": f"{self.spec['label']} is not showing a readable new reply ({status}). Check the tab or adapter selectors.",
+                    "poll_status": status,
+                }
+            return {
+                "reason": "still_working",
+                "summary": f"{self.spec['label']} did not finish within the wait limit.",
+                "poll_status": status,
+            }
+        return {
+            "reason": "capture_failed",
+            "summary": f"Reading {self.spec['label']} errored ({type(error).__name__ if error else 'Error'}). Check the tab or paste the reply manually.",
+            "poll_status": status,
+        }
 
     def capture_clipboard(self, context, page, text):
         return text
@@ -1188,6 +1343,30 @@ class SiteRouter:
     def last_poll_status(self, page):
         sel = self._select(page)
         return sel.last_poll_status(page) if hasattr(sel, "last_poll_status") else ""
+
+    def reload_spec(self):
+        changed = bool(self.primary.reload_spec())
+        for v in self.variants:
+            if v.reload_spec():
+                changed = True
+        return changed
+
+    def reset_poll_tracking(self, page):
+        sel = self._select(page)
+        if hasattr(sel, "reset_poll_tracking"):
+            sel.reset_poll_tracking(page)
+
+    def read_now(self, context, page, previous, timeout=8.0):
+        sel = self._select(page)
+        if hasattr(sel, "read_now"):
+            return sel.read_now(context, page, previous, timeout=timeout)
+        return sel.read_new(context, page, previous, timeout)
+
+    def diagnose_read(self, page, error=None):
+        sel = self._select(page)
+        if hasattr(sel, "diagnose_read"):
+            return sel.diagnose_read(page, error)
+        return {"reason": "capture_failed", "summary": str(error or ""), "poll_status": ""}
 
 
 def load_sites(test_mode, fake_site_factory):

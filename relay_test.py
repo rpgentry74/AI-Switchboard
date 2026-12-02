@@ -283,6 +283,12 @@ class FakeSite:
             return "sign_in", "Simulated: page shows 'Sign in'."
         return "ready", "Message box ready."
 
+    def reload_spec(self):
+        return False
+
+    def read_now(self, context, page, previous, timeout=8.0):
+        return self.read_new(context, page, previous, timeout=min(timeout, 3.0))
+
 
 # ===================================================================
 # Settings, validation, message building (also used by the server)
@@ -1301,15 +1307,24 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
     _front(s, page)
 
     # Starting point: the latest reply BEFORE sending (safe to retry).
+    instant_check = False
     while True:
         try:
             r.set_status("running", **base, phase="checking",
                          detail=f"Checking {who} before sending")
+            if instant_check and hasattr(site, "reload_spec"):
+                site.reload_spec()
+            instant_check = False
             previous = site.latest(page)
             break
         except Exception as e:
-            read_failure(r, e, base, who, "before sending (nothing sent yet)",
-                         r.timeouts[index])
+            choice = read_failure(r, site, page, e, base, who,
+                                  "before sending (nothing sent yet)",
+                                  r.timeouts[index])
+            if choice["action"] == "read_now":
+                instant_check = True
+            elif hasattr(site, "reload_spec"):
+                site.reload_spec()
 
     # Optional: count turns now, to confirm the send afterwards.
     before = None
@@ -1333,9 +1348,24 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
 
     # Read the new reply (safe to retry).
     uses_clip = getattr(site, "uses_clipboard", True)
+    instant_read = False
+    pasted_by_you = False
     while True:
         try:
-            if b["wait"] == "single" and b["capture"] == "clipboard":
+            if instant_read:
+                instant_read = False
+                if hasattr(site, "reload_spec"):
+                    site.reload_spec()
+                r.set_status("running", **base, phase="reading", capturing=False,
+                             detail=f"Checking {who} now (instant capture)")
+                if hasattr(site, "read_now"):
+                    reply = site.read_now(context, page, previous, timeout=8.0)
+                elif b["wait"] == "single" and b["capture"] == "clipboard":
+                    reply = site.read_new(context, page, previous, 8)
+                else:
+                    reply = wait_loop(r, s, site, context, page, previous,
+                                      8, base, who, marker)
+            elif b["wait"] == "single" and b["capture"] == "clipboard":
                 # Proven path, unchanged.
                 r.set_status("running", **base, phase="reading", capturing=uses_clip,
                              timeout=r.timeouts[index], wait_started=now(),
@@ -1349,7 +1379,15 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
                 raise RuntimeError("Captured an empty reply.")
             break
         except Exception as e:
-            read_failure(r, e, base, who, "after sending", r.timeouts[index])
+            choice = read_failure(r, site, page, e, base, who, "after sending", r.timeouts[index])
+            if choice["action"] == "paste_reply":
+                reply = choice["text"]
+                pasted_by_you = True
+                break
+            if choice["action"] == "read_now":
+                instant_read = True
+            elif hasattr(site, "reload_spec"):
+                site.reload_spec()
             if marker:
                 # The page may have been reloaded; watch the current page from here.
                 try:
@@ -1364,9 +1402,13 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
         r.timeouts[i] = secs
         r.restore_timeout = None
 
-    r.event("setup_reply" if kind == "setup" else "reply", **base, kind=kind, text=reply)
+    ev_fields = {"kind": kind, "text": reply}
+    if pasted_by_you:
+        ev_fields["pasted_by_you"] = True
+    r.event("setup_reply" if kind == "setup" else "reply", **base, **ev_fields)
     r.save_code(reply, rnd if rnd is not None else 0, index)
-    print(f"{who} replied: {len(reply)} characters.", flush=True)
+    note_pasted = " (pasted by you)" if pasted_by_you else ""
+    print(f"{who} replied{note_pasted}: {len(reply)} characters.", flush=True)
     return reply
 
 
@@ -1457,6 +1499,8 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
     reloads, and capture without the clipboard."""
 
     b = s["browser"]
+    if hasattr(site, "reset_poll_tracking"):
+        site.reset_poll_tracking(page)
     uses_clip = getattr(site, "uses_clipboard", True)
     clip_capture = uses_clip and b["capture"] == "clipboard"
     chunked = b["wait"] == "chunked"
@@ -1516,46 +1560,115 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
         found = site.poll(page)
         if found and found[0] != previous:
             key, button = found
-            break
+            # Capture the finished reply.
+            if b["capture"] == "inpage":
+                try:
+                    text = site.capture_inpage(context, page, button)
+                except Exception as e:
+                    r.fallback("capture_inpage", e, **base)
+                    r.set_status("running", **base, phase="reading", capturing=True,
+                                 detail=f"Capturing {who}'s reply with the clipboard "
+                                        "(don't copy/paste right now)")
+                    text = site.capture_clipboard(context, page, button)
+            else:
+                r.set_status("running", **base, phase="reading", capturing=uses_clip,
+                             detail=f"Capturing {who}'s reply"
+                                    + (" (don't copy/paste right now)" if uses_clip else ""))
+                text = site.capture_clipboard(context, page, button)
+
+            try:
+                site.verify(page, key)
+                return text
+            except RuntimeError as e:
+                low = str(e).lower()
+                if ("started generating again" in low or "changed" in low) and (time.monotonic() - start < cap):
+                    print(f"{who} resumed generating; continuing to wait...", flush=True)
+                    last_change = time.monotonic()
+                    status()
+                    time.sleep(0.5)
+                    continue
+                raise
         time.sleep(0.5)
 
-    # Capture the finished reply.
-    if b["capture"] == "inpage":
-        try:
-            text = site.capture_inpage(context, page, button)
-        except Exception as e:
-            r.fallback("capture_inpage", e, **base)
-            r.set_status("running", **base, phase="reading", capturing=True,
-                         detail=f"Capturing {who}'s reply with the clipboard "
-                                "(don't copy/paste right now)")
-            text = site.capture_clipboard(context, page, button)
-    else:
-        r.set_status("running", **base, phase="reading", capturing=uses_clip,
-                     detail=f"Capturing {who}'s reply"
-                            + (" (don't copy/paste right now)" if uses_clip else ""))
-        text = site.capture_clipboard(context, page, button)
 
-    site.verify(page, key)
-    return text
+def diagnose_read_failure(site, page, error, who):
+    """Return {reason, summary, poll_status} explaining why reading failed."""
+    if hasattr(site, "diagnose_read"):
+        return site.diagnose_read(page, error)
+    reason = getattr(error, "reason", None)
+    msg = str(error or "")
+    if reason in {"still_working", "cant_read", "capture_failed", "needs_attention"}:
+        return {"reason": reason, "summary": msg, "poll_status": ""}
+    if isinstance(error, TimeoutError):
+        if any(tok in msg for tok in ("count=0", "empty", "no turn element", "same as previous")):
+            return {
+                "reason": "cant_read",
+                "summary": f"{who} is not showing a readable new reply ({msg}). Check the tab or adapter selectors.",
+                "poll_status": "",
+            }
+        return {
+            "reason": "still_working",
+            "summary": f"{who} did not finish within the wait limit.",
+            "poll_status": "",
+        }
+    return {
+        "reason": "capture_failed",
+        "summary": f"Reading {who} errored ({type(error).__name__}). Check the tab or paste the reply manually.",
+        "poll_status": "",
+    }
 
 
-def read_failure(r, error, base, who, when, wait):
-    """Pause after a failed read: Retry (optionally with a new wait), Skip,
-    or End. Reading again is always safe."""
+def read_failure(r, site, page, error, base, who, when, wait):
+    """Pause after a failed read: Show tab, Read now, Keep waiting, Paste reply,
+    Skip, or End. Reading again is always safe."""
     err = f"{type(error).__name__}: {error}"
-    r.event("read_failed", **base, error=err, when=when)
-    print(f"READ FAILED for {who} ({when}): {err}", flush=True)
-    cmd = r.wait_for_command(
-        {"retry_read", "skip", "end"},
-        state="read_failed", **base, error=err, when=when, timeout=wait,
-        detail=f"Reading {who} failed {when}. Retry is safe.",
+    diag = diagnose_read_failure(site, page, error, who)
+    r.event(
+        "read_failed", **base, error=err, when=when,
+        read_reason=diag["reason"], read_hint=diag["summary"],
+        poll_status=diag["poll_status"],
     )
+    print(f"READ FAILED for {who} ({when}, {diag['reason']}): {err}", flush=True)
+
+    allowed = {"read_now", "retry_read", "show_tab", "skip", "end"}
+    if when == "after sending":
+        allowed.add("paste_reply")
+
+    cmd = None
+    while True:
+        cmd = r.wait_for_command(
+            allowed,
+            state="read_failed", **base, error=err, when=when, timeout=wait,
+            read_reason=diag["reason"], read_hint=diag["summary"],
+            poll_status=diag["poll_status"],
+            detail=diag["summary"] or f"Reading {who} failed {when}.",
+        )
+        if cmd["cmd"] == "show_tab":
+            if page is not None:
+                try:
+                    page.bring_to_front()
+                    print(f"Showing {who}'s tab.", flush=True)
+                except Exception:
+                    pass
+            continue
+        if cmd["cmd"] == "paste_reply" and not str(cmd.get("message") or "").strip():
+            print("Ignored empty pasted reply.", flush=True)
+            continue
+        break
+
     r.event("user_choice", **base, choice=cmd["cmd"],
             timeout=cmd.get("timeout"), persist=cmd.get("persist"))
     if cmd["cmd"] == "end":
         raise EndRun(f"Ended by you after a failed read from {who}")
     if cmd["cmd"] == "skip":
         raise SkipTurn()
+    if cmd["cmd"] == "paste_reply":
+        print(f"Using manually pasted reply for {who}.", flush=True)
+        return {"action": "paste_reply", "text": str(cmd["message"])}
+    if cmd["cmd"] == "read_now":
+        print("Checking tab now (no long timer).", flush=True)
+        return {"action": "read_now"}
+
     new_wait = cmd.get("timeout")
     if isinstance(new_wait, int) and new_wait >= 30:
         i = base["position"]
@@ -1565,10 +1678,11 @@ def read_failure(r, error, base, who, when, wait):
                 after=list(r.timeouts), persist=bool(cmd.get("persist")))
         if not cmd.get("persist"):
             r.restore_timeout = (i, before[i])
-        print(f"Retrying read, waiting up to {round(new_wait / 60)} min"
+        print(f"Keep waiting, up to {round(new_wait / 60)} min"
               f"{' (rest of run)' if cmd.get('persist') else ' (this turn)'}.", flush=True)
     else:
-        print("Retrying read.", flush=True)
+        print("Keep waiting.", flush=True)
+    return {"action": "retry_read"}
 
 
 # ===================================================================

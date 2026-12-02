@@ -36,8 +36,8 @@ PROFILE_DIR = os.environ.get(
 )
 CHROME_BIN = os.environ.get("SWITCHBOARD_CHROME", "/usr/bin/google-chrome")
 CHROME_PROFILE = "Default"
-COMMANDS = {"resume", "end", "resend", "was_sent", "retry_read", "skip", "show_tab",
-            "check_again", "start_anyway"}
+COMMANDS = {"resume", "end", "resend", "was_sent", "read_now", "retry_read",
+            "paste_reply", "skip", "show_tab", "check_again", "start_anyway"}
 PRESETS_DIR = BASE_DIR / "presets"
 
 lock = threading.Lock()
@@ -482,6 +482,8 @@ def command(body):
     if cmd not in COMMANDS:
         return 400, {"error": f"Unknown command: {cmd}"}
     data = {"cmd": cmd}
+    if cmd == "paste_reply" and not str(body.get("message") or "").strip():
+        return 400, {"error": "Paste a non-empty reply before continuing."}
     if "message" in body and body["message"] is not None:
         data["message"] = str(body["message"])
     if body.get("timeout") is not None:
@@ -665,6 +667,8 @@ def state():
             "connect_chrome": has_connect_chrome(),
         },
         "status": status,
+        "pause_requested": bool(d and (d / "pause").exists()),
+        "stop_requested": bool(d and (d / "stop").exists()),
         "server_time": engine.now(),
         "last": read_json(LAST_FILE, None),
         "fill_ins": engine.FILL_INS,
@@ -865,6 +869,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/pause": lambda: control_file("pause"),
             "/api/unpause": lambda: control_file("pause", create=False),
             "/api/stop": lambda: control_file("stop"),
+            "/api/unstop": lambda: control_file("stop", create=False),
             "/api/command": lambda: command(body),
             "/api/rounds": lambda: set_rounds(body),
             "/api/close": lambda: close_browser(),
