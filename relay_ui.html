@@ -301,8 +301,13 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 
 #barSummary.has-problems { color: var(--warn); font-weight: 600; }
 
+.opt-group {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); margin: 14px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line);
+}
+.opt-group:first-of-type { margin-top: 4px; }
 .opt { border-top: 1px solid var(--line); padding: 11px 0; display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
-.opt:first-of-type { border-top: 0; }
+.opt:first-of-type, .opt-group + .opt { border-top: 0; }
 @media (max-width: 860px) { .opt { grid-template-columns: 1fr; } }
 .opt .name { font-weight: 600; }
 .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; margin-left: 4px; }
@@ -669,98 +674,46 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
   <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-head">
       <h2 id="settingsTitle">Settings</h2>
-      <button class="btn small" type="button" id="resetBrowser" style="margin-left:auto">Reset to proven</button>
+      <button class="btn small" type="button" id="resetBrowser" style="margin-left:auto">Reset defaults</button>
       <button class="btn small" type="button" id="settingsClose" aria-label="Close settings">Close</button>
     </div>
     <div class="modal-body" id="settingsBody">
-      <div class="help" style="margin-bottom:8px">These settings belong to this machine. Each browser option defaults to the <b>proven</b> behavior; if a <b>new</b> behavior fails during a run, the relay falls back to proven for that step.</div>
+      <div class="help" style="margin-bottom:8px">These settings belong to this machine.</div>
       <div id="browserWarnings"></div>
+
+      <h3 class="opt-group">Display &amp; browser</h3>
+      <div class="opt">
+        <div><div class="name">Virtual display</div><div class="help">Keep Chrome off your desktop completely.</div></div>
+        <div>
+          <div class="opts"><label><input type="checkbox" id="b_vdisp"> Run Chrome on a virtual display (Xvfb)</label></div>
+          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; use <b>Peek</b> or <b>Open live window</b> in the top bar if a site needs you.</div>
+        </div>
+      </div>
 
       <div class="opt">
         <div><div class="name">Browser</div><div class="help">Which Chrome the relay uses.</div></div>
         <fieldset>
           <legend class="sr-only">Browser mode</legend>
           <div class="opts">
-            <label><input type="radio" name="b_browser" value="launch"> Launch Chrome <span class="tag proven">proven</span></label>
-            <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222) <span class="tag new">new</span></label>
+            <label><input type="radio" name="b_browser" value="launch"> Launch Chrome</label>
+            <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222)</label>
             <div class="help">Connect attaches to Chrome opened via <b>Open browser</b> in the header (or the desktop shortcut) and closes only its own tabs at the end.</div>
           </div>
         </fieldset>
       </div>
 
+      <h3 class="opt-group">Safety &amp; testing</h3>
       <div class="opt">
-        <div><div class="name">Bring tab to front</div><div class="help">Before working in a tab.</div></div>
-        <fieldset>
-          <legend class="sr-only">Bring tab to front</legend>
-          <div class="opts">
-            <label><input type="radio" name="b_front" value="yes"> Yes <span class="tag proven">proven</span></label>
-            <label><input type="radio" name="b_front" value="no"> No <span class="tag new">new</span></label>
-            <div class="help">No keeps the window where it is. Pair with In-page capture, since clipboard captures need focus.</div>
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="opt">
-        <div><div class="name">Capture reply</div><div class="help">How a finished reply is copied.</div></div>
-        <fieldset>
-          <legend class="sr-only">Capture reply method</legend>
-          <div class="opts">
-            <label><input type="radio" name="b_capture" value="clipboard"> Clipboard <span class="tag proven">proven</span></label>
-            <label><input type="radio" name="b_capture" value="inpage"> In-page <span class="tag new">new</span></label>
-            <div class="help">In-page catches the site's Copy output inside the page without touching your system clipboard.</div>
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="opt">
-        <div><div class="name">Enter message</div><div class="help">How the message goes into the box.</div></div>
-        <fieldset>
-          <legend class="sr-only">Enter message method</legend>
-          <div class="opts">
-            <label><input type="radio" name="b_entry" value="fill"> Fill <span class="tag proven">proven</span></label>
-            <label><input type="radio" name="b_entry" value="insert"> Insert text <span class="tag new">new</span></label>
-            <label><input type="radio" name="b_entry" value="type"> Type (Shift+Enter) <span class="tag new">new</span></label>
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="opt">
-        <div><div class="name">Wait for reply</div><div class="help">How the relay waits.</div></div>
-        <div>
-          <fieldset>
-            <legend class="sr-only">Wait for reply method</legend>
-            <div class="opts">
-              <label><input type="radio" name="b_wait" value="single"> Single wait <span class="tag proven">proven</span></label>
-              <label><input type="radio" name="b_wait" value="chunked"> Chunked <span class="tag new">new</span></label>
-            </div>
-          </fieldset>
-          <div class="tinput" style="margin-top:6px">
-            <label for="b_inactivity">No-activity limit:</label>
-            <input type="number" id="b_inactivity" min="0" value="0"> min
-            <span class="small">(0 = off; chunked only)</span>
-          </div>
+        <div><div class="name">Readiness check</div><div class="help">Before the first send.</div></div>
+        <div class="opts">
+          <label><input type="checkbox" id="b_ready"> Check every conversation first</label>
         </div>
       </div>
 
       <div class="opt">
         <div><div class="name">Confirm the send</div><div class="help">After pressing Enter.</div></div>
         <div class="opts">
-          <label><input type="checkbox" id="b_confirm"> Check that my message appeared <span class="tag new">new</span></label>
-        </div>
-      </div>
-
-      <div class="opt">
-        <div><div class="name">Readiness check</div><div class="help">Before the first send.</div></div>
-        <div class="opts">
-          <label><input type="checkbox" id="b_ready"> Check every conversation first <span class="tag new">new</span></label>
-        </div>
-      </div>
-
-      <div class="opt">
-        <div><div class="name">Virtual display</div><div class="help">Keep Chrome off your desktop completely.</div></div>
-        <div>
-          <div class="opts"><label><input type="checkbox" id="b_vdisp"> Run Chrome on a virtual display (Xvfb) <span class="tag new">new</span></label></div>
-          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; use <b>Peek</b> or <b>Open live window</b> in the top bar if a site needs you.</div>
+          <label><input type="checkbox" id="b_confirm"> Check that my message appeared</label>
         </div>
       </div>
 
@@ -771,9 +724,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
           <div class="help">Nothing is sent anywhere. Put <code>[[fail-send]]</code> or <code>[[fail-read]]</code> in a message to practice failure screens.</div>
         </div>
       </div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn primary" type="button" id="settingsDone">Done</button>
     </div>
   </div>
 </div>
@@ -932,7 +882,7 @@ let SUGG = {
   meta: {seconds: 600, source: "starting value"},
   test: {seconds: 60, source: "starting value"},
 };
-const BROWSER_PROVEN = {browser: "launch", front: true, capture: "clipboard", entry: "fill", wait: "single", inactivity: 0, confirm_send: false, readiness: false, virtual_display: false};
+const BROWSER_PROVEN = {browser: "launch", confirm_send: false, readiness: false, virtual_display: false};
 let CAPS = {xvfb: true, x11vnc: false, novnc: false, vncviewer: false, xpra: false, live_mode: null};
 let files = [];
 let current = {run: null, status: {}, alive: false};
@@ -968,7 +918,7 @@ function showTab(name) {
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $("#pill").onclick = () => showTab("run");
 
-const settingsModal = bindModal("#settingsBack", ["#settingsClose", "#settingsDone"], "#appMenuBtn");
+const settingsModal = bindModal("#settingsBack", ["#settingsClose"], "#appMenuBtn");
 const previewModal = bindModal("#previewBack", ["#previewClose", "#previewCloseFoot"], "#toReview");
 const peekModal = bindModal("#peekBack", ["#peekClose", "#peekCloseFoot"], "#headerPeekBtn");
 const liveViewModal = bindModal("#liveViewBack", ["#liveViewClose"], "#openBrowserBtn", () => {
@@ -1029,7 +979,10 @@ function siteNameFor(link, testMode) {
   } catch {}
   return "?";
 }
-function labelOf(i) { const k = siteKey($("#link" + i).value); return `${NAMES[i]} (${SITE_NAME[k] || "?"})`; }
+function labelOf(i) {
+  const k = siteKey($("#link" + i).value);
+  return k && SITE_NAME[k] ? `${NAMES[i]} (${SITE_NAME[k]})` : NAMES[i];
+}
 
 function chips(target) {
   return `<div class="chips">Insert: ${Object.entries(FILL_INS).map(([k, v]) =>
@@ -1349,19 +1302,15 @@ function fill(body) {
 function gatherBrowser() {
   const r = n => ($(`input[name=${n}]:checked`) || {}).value;
   return {
-    browser: r("b_browser") || "launch", front: (r("b_front") || "yes") === "yes",
-    capture: r("b_capture") || "clipboard", entry: r("b_entry") || "fill", wait: r("b_wait") || "single",
-    inactivity: Math.max(0, +$("#b_inactivity").value || 0) * 60,
+    browser: r("b_browser") || "launch",
     confirm_send: $("#b_confirm").checked, readiness: $("#b_ready").checked,
     virtual_display: $("#b_vdisp").checked,
   };
 }
 function fillBrowser(b) {
   b = {...BROWSER_PROVEN, ...b};
-  const set = (n, v) => { const el = $(`input[name=${n}][value="${v}"]`); if (el) el.checked = true; };
-  set("b_browser", b.browser); set("b_front", b.front ? "yes" : "no"); set("b_capture", b.capture);
-  set("b_entry", b.entry); set("b_wait", b.wait);
-  $("#b_inactivity").value = Math.round((b.inactivity || 0) / 60);
+  const el = $(`input[name=b_browser][value="${b.browser}"]`);
+  if (el) el.checked = true;
   $("#b_confirm").checked = !!b.confirm_send; $("#b_ready").checked = !!b.readiness;
   $("#b_vdisp").checked = !!b.virtual_display;
   refreshModeBadges();
@@ -2127,7 +2076,7 @@ async function openRun(id) {
     <div class="row"><h2 style="margin:0;font-size:15.5px">${esc(s.name || d.id)}</h2>
       <button class="btn" type="button" id="againBtn" style="margin-left:auto">Run again</button></div>
     <div class="small" style="margin:4px 0 10px">${esc(d.id)} · ${esc(TERM_LABEL[d.status.termination] || d.status.state || "")} · ${d.status.rounds_total ?? s.rounds_total ?? (+s.rounds + 1)} round(s)${s.test_mode ? " · test mode" : ""}</div>
-    <div class="small" style="margin:-6px 0 10px">Browser: ${esc(Object.entries({...BROWSER_PROVEN, ...(s.browser || {})}).filter(([k, v]) => v !== BROWSER_PROVEN[k]).map(([k, v]) => k + "=" + v).join(", ") || "all proven")}</div>
+    <div class="small" style="margin:-6px 0 10px">Browser: ${esc(Object.keys(BROWSER_PROVEN).filter(k => (s.browser || {})[k] !== undefined && (s.browser || {})[k] !== BROWSER_PROVEN[k]).map(k => k + "=" + (s.browser || {})[k]).join(", ") || "default")}</div>
     ${d.code.length ? `<div class="field"><div class="lbl">Saved code</div>${d.code.map(c => `<button class="btn small" type="button" style="margin:2px" data-code="${esc(c)}">${esc(c)}</button>`).join("")}<pre class="log hidden" id="codeView" style="margin-top:6px"></pre></div>` : ""}
     <div class="msg"><div class="head"><b>Opening prompt</b></div><pre>${esc(s.prompt || "")}${s.include_files?.length ? "\n\n[+ " + s.include_files.length + " included file(s)]" : ""}</pre></div>
     ${ev}`;
