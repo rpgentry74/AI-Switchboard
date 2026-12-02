@@ -5,7 +5,7 @@
   "hosts": ["grok.com", "www.grok.com"],
   "url_patterns": ["/c/", "/chat/"],
   "example": "https://grok.com/c/...",
-  "proven": true,
+  "proven": false,
   "input_strategy": "fill",
   "done_delay_s": 8.0,
   "input_selectors": [
@@ -34,6 +34,7 @@
     "[data-testid=\"assistant-message\"]"
   ],
   "thinking_detectors": [
+    "[data-testid=\"chat-transcript-scroller\"][aria-busy=\"true\"]",
     "button[data-testid=\"chat-stop-button\"]",
     "button[data-testid=\"chat-stop\"]",
     "button[aria-label=\"Stop\"]",

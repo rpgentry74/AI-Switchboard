@@ -30,16 +30,15 @@ piece fails mid-run, the relay falls back to the proven way for that step
 and records it. Sending is never retried automatically.
 
 Terminal use:
-    python3 relay_test.py --run runs/<folder>          # run a prepared folder
-    python3 relay_test.py -r 2 "prompt"                # quick run: 2 rounds, default links
-    python3 relay_test.py -r 1 -f prompt.txt --first URL --second URL
-    python3 relay_test.py --test -r 1 "hello"          # fake AIs, nothing sent
-    python3 relay_test.py --capture inpage --no-front --wait chunked "prompt"
+    python3 relay_engine.py --run runs/<folder>          # run a prepared folder
+    python3 relay_engine.py -r 2 --first URL --second URL "prompt"
+    python3 relay_engine.py --test -r 1 "hello"          # fake AIs, nothing sent
 """
 
 import argparse
 import io
 import json
+import logging
 import os
 import re
 import signal
@@ -49,30 +48,22 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
 
 
+log = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 RUNS_DIR = BASE_DIR / "runs"
 
 POSITION_NAMES = ["First", "Second", "Third", "Fourth"]
 
-BROWSER_DEFAULTS = {            # proven behavior
+BROWSER_DEFAULTS = {
     "browser": "launch",        # "launch" | "connect" (port 9222, else launch)
-    "front": True,              # bring the tab to the front before working in it
-    "capture": "clipboard",     # "clipboard" | "inpage"
-    "entry": "fill",            # "fill" | "insert" | "type"
-    "wait": "single",           # "single" | "chunked" (Show tab, activity, reloads)
-    "inactivity": 0,            # seconds without change before asking (chunked only)
     "confirm_send": False,      # look for your message to appear after sending
     "readiness": False,         # check each conversation before the first send
-    "virtual_display": False,   # run Launch Chrome on an isolated Xvfb/xpra display
+    "virtual_display": False,   # run Launch Chrome on an isolated Xvfb display
 }
 BROWSER_CHOICES = {
     "browser": {"launch", "connect"},
-    "capture": {"clipboard", "inpage"},
-    "entry": {"fill", "insert", "type"},
-    "wait": {"single", "chunked"},
 }
 
 STOP_MODES = {"off", "first", "any"}
@@ -122,18 +113,8 @@ from sites import (
 )
 
 
-# ===================================================================
-# Sites
-# ===================================================================
-
-def load_sites(test_mode):
-    """Import site modules only when needed (test mode needs no browser)."""
-    return _load_sites(test_mode, FakeSite)
-
-
-# ----- Test mode: fake AI, nothing leaves the computer --------------
-
 class FakePage:
+    """In-memory stand-in for a Playwright Page in test mode."""
 
     def __init__(self, link=""):
         self.link = link
@@ -141,7 +122,6 @@ class FakePage:
         self.turns = 0
         self.last_message = ""
         self.sent_at = None
-        self.marker = None
         self.once = set()
 
     def bring_to_front(self):
@@ -151,7 +131,7 @@ class FakePage:
         pass
 
     def trigger(self, tag):
-        """True the first time a [[tag]] marker is seen on this page."""
+        """Return True the first time a `[[tag]]` marker is seen on this page."""
         if f"[[{tag}]]" in self.last_message and tag not in self.once:
             self.once.add(tag)
             return True
@@ -159,6 +139,7 @@ class FakePage:
 
 
 class FakeContext:
+    """In-memory stand-in for a Playwright BrowserContext in test mode."""
 
     def new_page(self):
         return FakePage()
@@ -173,9 +154,10 @@ def fake_browser(link):
 
 class FakeSite:
     """Echoes what it receives. Markers in a message simulate problems once:
-    [[fail-send]] [[fail-read]] [[fail-inpage]] [[fail-entry]] [[reload]]
-    [[quiet]] (stops changing) [[slow]] (8 s reply) [[no-confirm]].
+    [[fail-send]] [[fail-read]] [[slow]] (8 s reply) [[no-confirm]].
     A link containing 'not-ready' fails the readiness check once."""
+
+    uses_clipboard = False
 
     def use(self, link):
         pass
@@ -204,7 +186,6 @@ class FakeSite:
         page.turns += 1
         page.sent_at = None
 
-    # ----- proven -----
     def latest(self, page):
         return page.replies
 
@@ -228,55 +209,21 @@ class FakeSite:
         self._finish(page)
         return self._reply_text(page)
 
-    def capture_clipboard(self, context, page, button):
-        return self._reply_text(page)
-
-    # ----- relay wait loop -----
     def poll(self, page):
-        time.sleep(0.3)
+        time.sleep(0.25)
         if self._ready(page):
             if page.trigger("fail-read"):
-                return None
+                raise TimeoutError("Simulated read failure.")
             self._finish(page)
-            return page.replies, "fake-button"
+            return page.replies, self._reply_text(page)
         return None
 
     def verify(self, page, key):
         if page.replies != key:
-            raise RuntimeError("Latest turn changed while copying.")
-
-    # ----- optional -----
-    def enter_alt(self, page, message, method):
-        from browser_options import EntryError
-        page.last_message = message
-        if page.trigger("fail-entry"):
-            raise EntryError("Simulated entry failure.", enter_pressed=False)
-        page.sent_at = time.monotonic()
-        page.turns += 1
-        print(f"[test] Message entered with {method} and sent.", flush=True)
-
-    def capture_inpage(self, context, page, button):
-        if page.trigger("fail-inpage"):
-            raise RuntimeError("Simulated in-page capture failure.")
-        return self._reply_text(page)
+            raise RuntimeError("Latest turn changed while reading.")
 
     def count(self, page):
         return page.turns
-
-    def activity(self, page):
-        if page.sent_at is None or "[[quiet]]" in page.last_message:
-            return 0
-        return int((time.monotonic() - page.sent_at) * 10)
-
-    def set_marker(self, page, marker):
-        page.marker = marker
-
-    def check_marker(self, page, marker):
-        if "[[reload]]" in page.last_message and "reload" not in page.once \
-                and page.sent_at and time.monotonic() - page.sent_at > 0.5:
-            page.once.add("reload")
-            page.marker = None
-        return page.marker == marker
 
     def readiness(self, page):
         if "not-ready" in page.link and "not-ready" not in page.once:
@@ -284,11 +231,34 @@ class FakeSite:
             return "sign_in", "Simulated: page shows 'Sign in'."
         return "ready", "Message box ready."
 
+    def reset_poll_tracking(self, page):
+        pass
+
+    def last_poll_status(self, page):
+        return ""
+
     def reload_spec(self):
         return False
 
     def read_now(self, context, page, previous, timeout=8.0):
         return self.read_new(context, page, previous, timeout=min(timeout, 3.0))
+
+    def diagnose_read(self, page, error=None):
+        return {
+            "reason": "still_working",
+            "summary": str(error or "Simulated read failure."),
+            "poll_status": "",
+        }
+
+
+
+# ===================================================================
+# Sites
+# ===================================================================
+
+def load_sites(test_mode):
+    """Import site modules only when needed (test mode needs no browser)."""
+    return _load_sites(test_mode, FakeSite)
 
 
 # ===================================================================
@@ -324,13 +294,14 @@ def normalize(settings):
     s["stop_inject"] = bool(s["stop_inject"])
     s["stop_line_only"] = bool(s["stop_line_only"])
     s["final_handoff"] = bool(s["final_handoff"])
+    raw_b = s.get("browser") or {}
     b = dict(BROWSER_DEFAULTS)
-    b.update(s.get("browser") or {})
-    b["front"] = bool(b["front"])
+    for key in BROWSER_DEFAULTS:
+        if key in raw_b:
+            b[key] = raw_b[key]
     b["confirm_send"] = bool(b["confirm_send"])
     b["readiness"] = bool(b["readiness"])
-    b["virtual_display"] = bool(b.get("virtual_display", False))
-    b["inactivity"] = int(b["inactivity"] or 0)
+    b["virtual_display"] = bool(b["virtual_display"])
     s["browser"] = b
     return s
 
@@ -368,8 +339,6 @@ def validate(settings):
     for key, choices in BROWSER_CHOICES.items():
         if s["browser"][key] not in choices:
             problems.append(f"Browser option {key} must be one of {sorted(choices)}.")
-    if s["browser"]["inactivity"] < 0:
-        problems.append("No-activity limit can't be negative.")
 
     return problems
 
@@ -378,14 +347,6 @@ def warnings(settings):
     """Combinations that work but probably not the way you'd expect."""
     b = normalize(settings)["browser"]
     out = []
-    if not b["front"] and b["capture"] == "clipboard":
-        out.append("Bring tab to front is off, but Capture is Clipboard: the clipboard "
-                   "needs focus, so the window will still come forward for each capture. "
-                   "Use In-page capture to stop that.")
-    if b["inactivity"] and b["wait"] != "chunked":
-        out.append("The no-activity limit only works with Wait: Chunked. It's ignored now.")
-    if b["entry"] == "type":
-        out.append("Typing is slow for long messages (about 5 ms per character).")
     if b["virtual_display"] and b["browser"] == "connect":
         out.append("Virtual display only applies to Launch Chrome mode; Connect mode attaches to your already-open Chrome.")
     return out
@@ -394,7 +355,7 @@ def warnings(settings):
 def browser_summary(settings):
     b = normalize(settings)["browser"]
     changed = [f"{k}={b[k]}" for k in BROWSER_DEFAULTS if b[k] != BROWSER_DEFAULTS[k]]
-    return "all proven" if not changed else ", ".join(changed)
+    return "default" if not changed else ", ".join(changed)
 
 
 def label(settings, index):
@@ -923,9 +884,9 @@ def open_browser_for(s, link, r, open_first=None):
             yield context, page, False
         return
 
-    from browser import open_browser  # proven
+    from browser import open_browser
     b = s["browser"]
-    launch_fn = lambda conv: open_browser(conv, front=b["front"])
+    launch_fn = lambda conv: open_browser(conv, front=True)
 
     if b["browser"] == "connect":
         import browser_options as bo
@@ -943,7 +904,7 @@ def open_browser_for(s, link, r, open_first=None):
             vsize = tuple(map(int, vd["size"].split("x"))) if vd.get("size") else None
             print(f"Using virtual display {vd['display']} ({vd['backend']}, {vd.get('size', 'default')}).", flush=True)
             try:
-                with open_browser(link, front=b["front"], window_size=vsize) as (context, page):
+                with open_browser(link, front=True, window_size=vsize) as (context, page):
                     yield context, page, False
             finally:
                 r.virtual_display = None
@@ -1004,15 +965,15 @@ def run(run_dir):
     try:
         with open_browser_for(
             s, links[0], r,
-            open_first=lambda page: sites[keys[0]].open(page, links[0], s["browser"]["front"]),
+            open_first=lambda page: sites[keys[0]].open(page, links[0], True),
         ) as (context, first_page, connected):
 
             if not s["test_mode"] and not connected:
                 try:
                     if hasattr(context, "on"):
                         context.on("close", lambda *_: setattr(r, "browser_closed", True))
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.debug("Could not attach close listener: %s", e)
                 def _check_alive():
                     if hasattr(first_page, "is_closed") and first_page.is_closed():
                         r.browser_closed = True
@@ -1028,7 +989,7 @@ def run(run_dir):
                 for i in range(1, len(links)):
                     page = context.new_page()
                     pages.append(page)
-                    sites[keys[i]].open(page, links[i], s["browser"]["front"])
+                    sites[keys[i]].open(page, links[i], True)
 
                 if s["browser"]["readiness"]:
                     check_readiness(r, s, sites, keys, links, pages)
@@ -1364,8 +1325,7 @@ def turn(r, s, site, link, context, page, message, rnd, index, kind):
 
 
 def _front(s, page):
-    if s["browser"]["front"] or s["browser"].get("virtual_display"):
-        page.bring_to_front()
+    page.bring_to_front()
 
 
 def _turn(r, s, site, link, context, page, message, rnd, index, kind):
@@ -1413,20 +1373,9 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
         except Exception as e:
             r.fallback("confirm_send", e, **base)
 
-    # Optional: leave a marker so a reload can be noticed.
-    marker = None
-    if b["wait"] == "chunked":
-        try:
-            marker = f"relay-{time.time_ns()}"
-            site.set_marker(page, marker)
-        except Exception as e:
-            r.fallback("reload_marker", e, **base)
-            marker = None
-
     send_with_choices(r, s, site, link, page, message, base, who, kind, before)
 
     # Read the new reply (safe to retry).
-    uses_clip = getattr(site, "uses_clipboard", True)
     instant_read = False
     pasted_by_you = False
     while True:
@@ -1439,21 +1388,10 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
                              detail=f"Checking {who} now (instant capture)")
                 if hasattr(site, "read_now"):
                     reply = site.read_now(context, page, previous, timeout=8.0)
-                elif b["wait"] == "single" and b["capture"] == "clipboard":
-                    reply = site.read_new(context, page, previous, 8)
                 else:
-                    reply = wait_loop(r, s, site, context, page, previous,
-                                      8, base, who, marker)
-            elif b["wait"] == "single" and b["capture"] == "clipboard" and not b.get("virtual_display"):
-                # Proven path, unchanged.
-                r.set_status("running", **base, phase="reading", capturing=uses_clip,
-                             timeout=r.timeouts[index], wait_started=now(),
-                             detail=f"Waiting for {who}'s reply"
-                                    + (" (don't copy/paste right now)" if uses_clip else ""))
-                reply = site.read_new(context, page, previous, r.timeouts[index])
+                    reply = wait_loop(r, s, site, page, previous, 8, base, who)
             else:
-                reply = wait_loop(r, s, site, context, page, previous,
-                                  r.timeouts[index], base, who, marker)
+                reply = wait_loop(r, s, site, page, previous, r.timeouts[index], base, who)
             if not reply.strip():
                 raise RuntimeError("Captured an empty reply.")
             break
@@ -1467,14 +1405,6 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
                 instant_read = True
             elif hasattr(site, "reload_spec"):
                 site.reload_spec()
-            if marker:
-                # The page may have been reloaded; watch the current page from here.
-                try:
-                    marker = f"relay-{time.time_ns()}"
-                    site.set_marker(page, marker)
-                except Exception as e2:
-                    r.fallback("reload_marker", e2, **base)
-                    marker = None
 
     if r.restore_timeout:
         i, secs = r.restore_timeout
@@ -1501,17 +1431,7 @@ def send_with_choices(r, s, site, link, page, message, base, who, kind, before):
                          detail=f"Sending to {who}")
             site.use(link)
             _front(s, page)
-            if b["entry"] == "fill":
-                site.send_message(page, message)
-            else:
-                try:
-                    site.enter_alt(page, message, b["entry"])
-                except Exception as e:
-                    if getattr(e, "enter_pressed", True):
-                        raise
-                    # Enter was not pressed, so the proven fill is safe.
-                    r.fallback(f"entry_{b['entry']}", e, **base)
-                    site.send_message(page, message)
+            site.send_message(page, message)
 
             if before is not None and not appeared(site, page, before, 15):
                 raise RuntimeError("Your message didn't appear in the conversation "
@@ -1557,7 +1477,8 @@ def send_with_choices(r, s, site, link, page, message, base, who, kind, before):
             if b["confirm_send"]:
                 try:
                     before = site.send_snapshot(page) if hasattr(site, "send_snapshot") else site.count(page)
-                except Exception:
+                except Exception as e2:
+                    log.debug("send_snapshot retry failed: %s", e2)
                     before = None
 
 
@@ -1577,31 +1498,17 @@ def appeared(site, page, before, seconds):
     return False
 
 
-def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
-    """The relay's own wait: looks in short pieces using the probes'
-    latest_response, so it can answer Show tab, watch for activity and
-    reloads, and capture without the clipboard."""
-
-    b = s["browser"]
+def wait_loop(r, s, site, page, previous, cap, base, who):
+    """Poll the adapter in short slices while servicing live show_tab / peek commands."""
     if hasattr(site, "reset_poll_tracking"):
         site.reset_poll_tracking(page)
-    uses_clip = getattr(site, "uses_clipboard", True)
-    clip_capture = uses_clip and b["capture"] == "clipboard"
-    chunked = b["wait"] == "chunked"
-    inactivity = b["inactivity"] if chunked else 0
     start = time.monotonic()
     started_iso = now()
-    last_size, last_change = None, start
-    last_status = 0.0
 
-    def status(quiet=0):
+    def status():
         r.set_status("running", **base, phase="reading",
-                     capturing=clip_capture,
-                     timeout=cap, wait_started=started_iso,
-                     inactivity=inactivity, quiet=int(quiet),
-                     can_show_tab=True,
-                     detail=f"Waiting for {who}'s reply"
-                            + (" (don't copy/paste right now)" if clip_capture else ""))
+                     capturing=False, timeout=cap, wait_started=started_iso,
+                     can_show_tab=True, detail=f"Waiting for {who}'s reply")
 
     status()
     while True:
@@ -1621,50 +1528,9 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
             elif live_cmd["cmd"] == "peek":
                 take_peek(r, page)
 
-        if chunked:
-            if marker:
-                try:
-                    if not site.check_marker(page, marker):
-                        raise RuntimeError("The page was reloaded or replaced during "
-                                           "this turn. Nothing was resent.")
-                except RuntimeError:
-                    raise
-                except Exception as e:
-                    r.fallback("reload_check", e, **base)
-                    marker = None
-            try:
-                size = site.activity(page)
-                if size != last_size:
-                    last_size, last_change = size, t
-            except Exception as e:
-                r.fallback("activity_check", e, **base)
-                inactivity = 0
-            if inactivity and t - last_change > inactivity:
-                raise TimeoutError(f"No activity from {who} for "
-                                   f"{round(inactivity / 60)} min.")
-            if t - last_status > 5:
-                status(t - last_change)
-                last_status = t
-
         found = site.poll(page)
         if found and found[0] != previous:
-            key, button = found
-            # Capture the finished reply.
-            if b["capture"] == "inpage":
-                try:
-                    text = site.capture_inpage(context, page, button)
-                except Exception as e:
-                    r.fallback("capture_inpage", e, **base)
-                    r.set_status("running", **base, phase="reading", capturing=True,
-                                 detail=f"Capturing {who}'s reply with the clipboard "
-                                        "(don't copy/paste right now)")
-                    text = site.capture_clipboard(context, page, button)
-            else:
-                r.set_status("running", **base, phase="reading", capturing=uses_clip,
-                             detail=f"Capturing {who}'s reply"
-                                    + (" (don't copy/paste right now)" if uses_clip else ""))
-                text = site.capture_clipboard(context, page, button)
-
+            key, text = found
             try:
                 site.verify(page, key)
                 return text
@@ -1672,7 +1538,6 @@ def wait_loop(r, s, site, context, page, previous, cap, base, who, marker):
                 low = str(e).lower()
                 if ("started generating again" in low or "changed" in low) and (time.monotonic() - start < cap):
                     print(f"{who} resumed generating; continuing to wait...", flush=True)
-                    last_change = time.monotonic()
                     status()
                     time.sleep(0.5)
                     continue
@@ -1794,16 +1659,11 @@ def main():
     parser.add_argument("--second", help="Second position's conversation link")
     parser.add_argument("--name", default="", help="short name for the run folder")
     parser.add_argument("--test", action="store_true", help="fake AIs; nothing is sent")
-    g = parser.add_argument_group("browser options (defaults are the proven behavior)")
+    g = parser.add_argument_group("browser options")
     g.add_argument("--browser", choices=["launch", "connect"], default="launch")
-    g.add_argument("--no-front", action="store_true", help="don't bring tabs to the front")
-    g.add_argument("--capture", choices=["clipboard", "inpage"], default="clipboard")
-    g.add_argument("--entry", choices=["fill", "insert", "type"], default="fill")
-    g.add_argument("--wait", choices=["single", "chunked"], default="single")
-    g.add_argument("--inactivity", type=int, default=0, help="minutes without change (chunked)")
     g.add_argument("--confirm-send", action="store_true")
     g.add_argument("--readiness", action="store_true")
-    g.add_argument("--virtual-display", action="store_true", help="run Launch Chrome on an isolated Xvfb/xpra display")
+    g.add_argument("--virtual-display", action="store_true", help="run Launch Chrome on an isolated Xvfb display")
     args = parser.parse_args()
 
     if args.run:
@@ -1812,10 +1672,8 @@ def main():
     # Quick run: build a settings.json, then run it like any other.
     first, second = args.first, args.second
     if not args.test and not (first and second):
-        import grok_read_probe
-        import chatgpt_read_probe
-        first = first or grok_read_probe.CONVERSATION
-        second = second or chatgpt_read_probe.CONVERSATION
+        print("Pass --first URL --second URL (or use --test).", file=sys.stderr)
+        return 2
 
     rounds = args.rounds
     if rounds is None:
@@ -1836,10 +1694,10 @@ def main():
         "prompt": prompt,
         "test_mode": args.test,
         "browser": {
-            "browser": args.browser, "front": not args.no_front,
-            "capture": args.capture, "entry": args.entry, "wait": args.wait,
-            "inactivity": args.inactivity * 60, "confirm_send": args.confirm_send,
-            "readiness": args.readiness, "virtual_display": args.virtual_display,
+            "browser": args.browser,
+            "confirm_send": args.confirm_send,
+            "readiness": args.readiness,
+            "virtual_display": args.virtual_display,
         },
     })
 

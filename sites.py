@@ -2,18 +2,20 @@
 
 Per-site selector definitions live in adapters/*.json so each chat (including
 variants like ChatGPT Work in adapters/chatgpt-work.json) is isolated in its
-own file. Grok uses the proven probe scripts through ProvenSite; ChatGPT,
-ChatGPT Work, Claude, Gemini, and Meta AI use AdapterSite, whose
-selectors, challenge signals, and DOM-to-Markdown serializer are adapted from:
+own file. Browser-side DOM helpers live in adapters/dom_helpers.js, adapted from:
     TED-H-com/multi-ai-chat-desktop (MIT License)
     https://github.com/TED-H-com/multi-ai-chat-desktop
 """
 
 import json
+import logging
 import re
 import time
 from pathlib import Path
 from urllib.parse import urlparse
+
+
+log = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------------------
@@ -98,7 +100,6 @@ def supported_examples():
     return ", ".join(spec["example"] for spec in SITE_SPECS.values())
 
 
-# ----------------------------------------------------------------------
 # Browser-side DOM serialization & challenge detection (from Multi-AI Chat Desktop)
 # ----------------------------------------------------------------------
 
@@ -432,6 +433,28 @@ CHALLENGE_CHECK_JS = r"""(siteKey) => {
 }"""
 
 
+LAST_TURN_SIG_JS = r"""(selectors) => {
+  for (const sel of selectors) {
+    let els = [];
+    try { els = Array.from(document.querySelectorAll(sel)); } catch { continue; }
+    if (!els.length) continue;
+    const last = els[els.length - 1];
+    const key = last.getAttribute("data-turn-key")
+      || last.getAttribute("data-testid")
+      || last.getAttribute("data-message-id")
+      || last.id
+      || "";
+    const txt = (last.innerText || last.textContent || "").trim().replace(/\s+/g, " ");
+    return `${sel}|${els.length}|${key}|${txt.slice(0, 120)}`;
+  }
+  return null;
+}"""
+
+def send_snapshot(self, page):
+    """Capture turn count, last-turn signature, and latest reply state before/after sending."""
+    selectors = list(self.spec.get("turn_selectors", [])) + list(self.spec["response_selectors"])
+
+
 # ----------------------------------------------------------------------
 # Shared DOM helpers
 # ----------------------------------------------------------------------
@@ -440,7 +463,8 @@ def detect_challenge(page, site_key):
     """Return a human-readable challenge message if an anti-bot/sorry page is active."""
     try:
         return page.evaluate(CHALLENGE_CHECK_JS, site_key)
-    except Exception:
+    except Exception as err:
+        log.debug("detect_challenge failed for %s: %s", site_key, err)
         return None
 
 
@@ -535,132 +559,7 @@ def check_site_readiness(page, spec, primary_composer=None):
 
 
 # ----------------------------------------------------------------------
-# Proven adapters (ChatGPT and Grok probes)
-# ----------------------------------------------------------------------
-
-def open_chatgpt(page, chatgpt_read, front=True):
-    """Open ChatGPT exactly as the original relay did (front=True)."""
-    navigation = page.goto(
-        chatgpt_read.CONVERSATION,
-        wait_until="domcontentloaded",
-        timeout=60000,
-    )
-    if navigation and navigation.status >= 400:
-        raise RuntimeError(f"ChatGPT returned HTTP {navigation.status}.")
-    if front:
-        page.bring_to_front()
-    composer = page.locator(chatgpt_read.COMPOSER + ":visible")
-    composer.first.wait_for(state="visible", timeout=60000)
-    if composer.count() != 1:
-        raise RuntimeError("ChatGPT composer is not unique.")
-    if "chatgpt.com" not in page.url:
-        raise RuntimeError(f"Unexpected destination: {page.url}")
-    print(f"ChatGPT opened: {page.url}", flush=True)
-
-
-def open_grok(page, grok_read, front=True):
-    """Open Grok in a new tab the same way browser.py opens the first tab."""
-    page.goto(
-        grok_read.CONVERSATION,
-        wait_until="domcontentloaded",
-        timeout=60000,
-    )
-    if front:
-        page.bring_to_front()
-    page.locator(grok_read.COMPOSER + ":visible").first.wait_for(
-        state="visible",
-        timeout=60000,
-    )
-    if "grok.com" not in page.url:
-        raise RuntimeError(f"Unexpected destination: {page.url}")
-    print(f"Grok opened: {page.url}", flush=True)
-
-
-class ProvenSite:
-    """Calls the proven probes directly; optional features delegate to browser_options.py."""
-
-    uses_clipboard = True
-
-    def __init__(self, spec, send, read, opener):
-        self.spec = spec
-        self.send = send
-        self.read = read
-        self.opener = opener
-
-    def use(self, link):
-        # Probes check the page against CONVERSATION, so point them at this
-        # position's link before each use (supports same site in two positions).
-        self.send.CONVERSATION = link
-        self.read.CONVERSATION = link
-
-    def reload_spec(self):
-        return False
-
-    def open(self, page, link, front=True):
-        self.use(link)
-        self.opener(page, self.read, front)
-
-    # ----- proven -----
-    def latest(self, page):
-        key, _ = self.read.latest_response(page)
-        return key
-
-    def send_message(self, page, message):
-        self.send.send_message(page, message)
-
-    def read_new(self, context, page, previous, timeout):
-        _, reply = self.read.read_new_response(
-            context, page, previous, timeout=timeout
-        )
-        return reply
-
-    def capture_clipboard(self, context, page, button):
-        from clipboard import read_clipboard_response
-        return read_clipboard_response(context, page, button)
-
-    # ----- relay wait loop -----
-    def poll(self, page):
-        try:
-            return self.read.latest_response(page, timeout=10)
-        except Exception as e:
-            if "cancelled" in str(e):
-                raise
-            return None
-
-    def verify(self, page, key):
-        self.read.verify_response(page, key)
-
-    # ----- optional -----
-    def enter_alt(self, page, message, method):
-        import browser_options as bo
-        bo.enter_message(self.send, page, message, method)
-
-    def capture_inpage(self, context, page, button):
-        import browser_options as bo
-        return bo.capture_inpage(page, button)
-
-    def count(self, page):
-        import browser_options as bo
-        return bo.count_turns(self.read, page)
-
-    def activity(self, page):
-        import browser_options as bo
-        return bo.activity_size(self.read, page)
-
-    def set_marker(self, page, marker):
-        import browser_options as bo
-        bo.set_marker(page, marker)
-
-    def check_marker(self, page, marker):
-        import browser_options as bo
-        return bo.check_marker(page, marker)
-
-    def readiness(self, page):
-        return check_site_readiness(page, self.spec, primary_composer=self.send.COMPOSER)
-
-
-# ----------------------------------------------------------------------
-# Adapter-based sites (Claude, Gemini, Meta AI)
+# Adapter-based sites (driven by adapters/*.json)
 # ----------------------------------------------------------------------
 
 class AdapterSite:
@@ -716,8 +615,8 @@ class AdapterSite:
                 self.spec = new_spec
                 print(f"Reloaded adapter spec: {fname}", flush=True)
                 return True
-        except Exception:
-            pass
+        except Exception as err:
+            log.warning("Failed reloading adapter %s: %s", fname, err)
         return False
 
     def _record_poll_status(self, page, msg):
@@ -768,8 +667,8 @@ class AdapterSite:
             snap = page.evaluate(SERIALIZE_RESPONSE_JS, arg)
             if isinstance(snap, dict):
                 return snap
-        except Exception:
-            pass
+        except Exception as err:
+            log.debug("_response_snapshot failed for %s: %s", self.spec["key"], err)
         return {"count": 0, "text": ""}
 
     @staticmethod
@@ -840,81 +739,69 @@ class AdapterSite:
             text,
         )
 
-    def _enter_and_send(self, page, message, strategy, wrap_entry_error=False):
-        from browser_options import EntryError
-
-        enter_pressed = False
-        try:
-            self._check_destination(page)
-            composer_loc, _ = find_visible_locator(page, self.spec["input_selectors"], timeout=60)
-            if composer_loc is None:
-                raise RuntimeError(f"Could not find {self.spec['label']} message box.")
-            if composer_loc.count() != 1:
-                raise RuntimeError(f"Could not identify a unique {self.spec['label']} composer.")
-            composer = composer_loc.first
-
-            if strategy == "fill":
-                composer.fill(message)
-            elif strategy == "insert":
-                composer.click()
-                page.keyboard.press("ControlOrMeta+a")
-                page.keyboard.press("Delete")
-                page.keyboard.insert_text(message)
-            elif strategy == "type":
-                composer.click()
-                page.keyboard.press("ControlOrMeta+a")
-                page.keyboard.press("Delete")
-                lines = message.split("\n")
-                for n, line in enumerate(lines):
-                    if line:
-                        composer.press_sequentially(line, delay=5)
-                    if n < len(lines) - 1:
-                        page.keyboard.press("Shift+Enter")
-            elif strategy == "quill":
-                composer.click()
-                page.keyboard.press("ControlOrMeta+a")
-                page.keyboard.press("Delete")
-                page.keyboard.insert_text(message)
-                try:
-                    current_text = composer.inner_text(timeout=1000).strip()
-                except Exception:
-                    current_text = ""
-                if message.strip() and not current_text:
-                    self._enter_quill_fallback(composer, message)
-            else:
-                raise ValueError(f"Unknown entry strategy: {strategy}")
-
-            self._state(page)["last_sent_text"] = message
-            print("\nSubmitting one message...", flush=True)
-            enter_pressed = True
-
-            # Prefer clicking the enabled send button (like Multi-AI Chat Desktop); else Enter.
-            sent = False
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
-                btn_loc, _ = find_visible_locator(page, self.spec["send_button_selectors"], timeout=0)
-                if btn_loc is not None:
-                    btn = btn_loc.first
-                    try:
-                        if btn.is_enabled():
-                            btn.click(timeout=5000)
-                            sent = True
-                            break
-                    except Exception:
-                        pass
-                time.sleep(0.15)
-            if not sent:
-                composer.press("Enter")
-        except Exception as error:
-            if wrap_entry_error:
-                raise EntryError(f"{type(error).__name__}: {error}", enter_pressed=enter_pressed)
-            raise
-
     def send_message(self, page, message):
-        self._enter_and_send(page, message, self.spec["input_strategy"], wrap_entry_error=False)
+        """Enter `message` using the adapter's input strategy and submit."""
+        strategy = self.spec["input_strategy"]
+        self._check_destination(page)
+        composer_loc, _ = find_visible_locator(page, self.spec["input_selectors"], timeout=60)
+        if composer_loc is None:
+            raise RuntimeError(f"Could not find {self.spec['label']} message box.")
+        if composer_loc.count() != 1:
+            raise RuntimeError(f"Could not identify a unique {self.spec['label']} composer.")
+        composer = composer_loc.first
 
-    def enter_alt(self, page, message, method):
-        self._enter_and_send(page, message, method, wrap_entry_error=True)
+        if strategy == "fill":
+            composer.fill(message)
+        elif strategy == "insert":
+            composer.click()
+            page.keyboard.press("ControlOrMeta+a")
+            page.keyboard.press("Delete")
+            page.keyboard.insert_text(message)
+        elif strategy == "type":
+            composer.click()
+            page.keyboard.press("ControlOrMeta+a")
+            page.keyboard.press("Delete")
+            lines = message.split("\n")
+            for n, line in enumerate(lines):
+                if line:
+                    composer.press_sequentially(line, delay=5)
+                if n < len(lines) - 1:
+                    page.keyboard.press("Shift+Enter")
+        elif strategy == "quill":
+            composer.click()
+            page.keyboard.press("ControlOrMeta+a")
+            page.keyboard.press("Delete")
+            page.keyboard.insert_text(message)
+            try:
+                current_text = composer.inner_text(timeout=1000).strip()
+            except Exception as err:
+                log.debug("Quill composer inner_text check failed: %s", err)
+                current_text = ""
+            if message.strip() and not current_text:
+                self._enter_quill_fallback(composer, message)
+        else:
+            raise ValueError(f"Unknown entry strategy: {strategy}")
+
+        self._state(page)["last_sent_text"] = message
+        print("\nSubmitting one message...", flush=True)
+
+        # Prefer clicking the enabled send button (like Multi-AI Chat Desktop); else Enter.
+        sent = False
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            btn_loc, _ = find_visible_locator(page, self.spec["send_button_selectors"], timeout=0)
+            if btn_loc is not None:
+                btn = btn_loc.first
+                try:
+                    if btn.is_enabled():
+                        btn.click(timeout=5000)
+                        sent = True
+                        break
+                except Exception as err:
+                    log.debug("Send button click failed for %s: %s", self.spec["key"], err)
+            time.sleep(0.15)
+        if not sent:
+            composer.press("Enter")
 
     def _check_tab_attention(self, page):
         challenge = detect_challenge(page, self.spec["key"])
@@ -1139,12 +1026,6 @@ class AdapterSite:
             "poll_status": status,
         }
 
-    def capture_clipboard(self, context, page, text):
-        return text
-
-    def capture_inpage(self, context, page, text):
-        return text
-
     def verify(self, page, key):
         if self._is_thinking(page):
             raise RuntimeError(f"{self.spec['label']} started generating again.")
@@ -1167,34 +1048,19 @@ class AdapterSite:
                 n = page.locator(sel).count()
                 if n > 0:
                     return n
-            except Exception:
+            except Exception as err:
+                log.debug("count selector %s failed: %s", sel, err)
                 continue
         return 0
-
-    _LAST_TURN_SIG_JS = r"""(selectors) => {
-      for (const sel of selectors) {
-        let els = [];
-        try { els = Array.from(document.querySelectorAll(sel)); } catch { continue; }
-        if (!els.length) continue;
-        const last = els[els.length - 1];
-        const key = last.getAttribute("data-turn-key")
-          || last.getAttribute("data-testid")
-          || last.getAttribute("data-message-id")
-          || last.id
-          || "";
-        const txt = (last.innerText || last.textContent || "").trim().replace(/\s+/g, " ");
-        return `${sel}|${els.length}|${key}|${txt.slice(0, 120)}`;
-      }
-      return null;
-    }"""
 
     def send_snapshot(self, page):
         """Capture turn count, last-turn signature, and latest reply state before/after sending."""
         selectors = list(self.spec.get("turn_selectors", [])) + list(self.spec["response_selectors"])
         last_turn = None
         try:
-            last_turn = page.evaluate(self._LAST_TURN_SIG_JS, selectors)
-        except Exception:
+            last_turn = page.evaluate(LAST_TURN_SIG_JS, selectors)
+        except Exception as err:
+            log.debug("send_snapshot last_turn failed for %s: %s", self.spec["key"], err)
             last_turn = None
         snap = self._response_snapshot(page)
         return {
@@ -1221,18 +1087,6 @@ class AdapterSite:
         if now.get("reply_text") and now.get("reply_text") != before.get("reply_text"):
             return True
         return False
-
-    def activity(self, page):
-        snap = self._response_snapshot(page)
-        return int(snap.get("count") or 0) * 1_000_000 + len(str(snap.get("text") or ""))
-
-    def set_marker(self, page, marker):
-        import browser_options as bo
-        bo.set_marker(page, marker)
-
-    def check_marker(self, page, marker):
-        import browser_options as bo
-        return bo.check_marker(page, marker)
 
     def readiness(self, page):
         return check_site_readiness(page, self.spec)
@@ -1361,20 +1215,11 @@ class SiteRouter:
     def read_new(self, context, page, previous, timeout):
         return self._select(page).read_new(context, page, previous, timeout)
 
-    def capture_clipboard(self, context, page, target):
-        return self._select(page).capture_clipboard(context, page, target)
-
-    def capture_inpage(self, context, page, target):
-        return self._select(page).capture_inpage(context, page, target)
-
     def poll(self, page):
         return self._select(page).poll(page)
 
     def verify(self, page, key):
         return self._select(page).verify(page, key)
-
-    def enter_alt(self, page, message, method):
-        return self._select(page).enter_alt(page, message, method)
 
     def count(self, page):
         return self._select(page).count(page)
@@ -1388,15 +1233,6 @@ class SiteRouter:
         if hasattr(sel, "confirm_sent"):
             return sel.confirm_sent(page, before)
         return sel.count(page) > before
-
-    def activity(self, page):
-        return self._select(page).activity(page)
-
-    def set_marker(self, page, marker):
-        return self._select(page).set_marker(page, marker)
-
-    def check_marker(self, page, marker):
-        return self._select(page).check_marker(page, marker)
 
     def readiness(self, page):
         return self._select(page).readiness(page)
@@ -1431,26 +1267,13 @@ class SiteRouter:
 
 
 def load_sites(test_mode, fake_site_factory):
-    """Return {site_key: site_adapter}. Imports probes only when not in test mode."""
+    """Return {site_key: site_adapter}."""
     if test_mode:
         return {"test": fake_site_factory()}
 
-    import grok_send_probe as grok_send
-    import grok_read_probe as grok_read
-    import chatgpt_send_probe as chatgpt_send
-    import chatgpt_read_probe as chatgpt_read
-
-    proven = {
-        "grok": (grok_send, grok_read, open_grok),
-        "chatgpt": (chatgpt_send, chatgpt_read, open_chatgpt),
-    }
-
     sites = {}
     for key, spec in SITE_SPECS.items():
-        if spec.get("proven") and key in proven:
-            primary = ProvenSite(spec, *proven[key])
-        else:
-            primary = AdapterSite(spec)
+        primary = AdapterSite(spec)
         variants = [AdapterSite(v) for v in VARIANT_SPECS.get(key, [])]
         sites[key] = SiteRouter(primary, variants) if variants else primary
     return sites
