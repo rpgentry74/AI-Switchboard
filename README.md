@@ -8,12 +8,12 @@ Site definitions live in `adapters/*.json` so each web UI is isolated and easy t
 
 - **ChatGPT** (`adapters/chatgpt.json`) — standard `chatgpt.com/c/...` and project `/g/.../c/...` chats (live-verified)
 - **ChatGPT Work** (`adapters/chatgpt-work.json`) — automatically detected when a ChatGPT tab uses the Work layout (live-verified)
-- **Grok** (`adapters/grok.json`) — `grok.com/c/...` and `grok.com/chat/...` (live-verified proven probe path)
+- **Grok** (`adapters/grok.json`) — `grok.com/c/...` and `grok.com/chat/...` (DOM adapter)
 - **Claude** (`adapters/claude.json`) — `claude.ai/chat/...` (live-verified)
 - **Gemini** (`adapters/gemini.json`) — `gemini.google.com/app/...` and `gemini.google.com/gem/.../...` *(initial adapter)*
 - **Meta AI** (`adapters/meta.json`) — `meta.ai/c/...`, `meta.ai/chat/...`, `meta.ai/prompt/...` *(initial adapter)*
 
-> **Important:** You need two **existing conversation URLs** (not a site homepage like `https://chatgpt.com` or `https://grok.com`). Start two conversations first with at least one message so each has its own URL (e.g. `/c/...` or `/chat/...`), then paste those links into **First** and **Second**. If an adapter ever breaks after a site UI update, run `python3 check_adapters.py --cdp --port 9222` to inspect its selectors.
+> **Important:** You need two **existing conversation URLs** (not a site homepage like `https://chatgpt.com` or `https://grok.com`). Start two conversations first with at least one message so each has its own URL (e.g. `/c/...` or `/chat/...`), then paste those links into **First** and **Second**. If an adapter ever breaks after a site UI update, run `python3 tools/check_adapters.py --cdp --port 9222` to inspect its selectors.
 
 ## Installation
 
@@ -52,7 +52,7 @@ Start the local control server (bound to `127.0.0.1:8765`) and open the UI in Fi
 Useful flags:
 
 - `./relay-start.sh --no-browser` — start or restart the UI server without opening a new browser tab (safe to run while a relay run is already active).
-- `./relay-start.sh --clean` — stop any lingering `relay_test.py` processes and dedicated `browser_profiles/chrome` windows before starting.
+- `./relay-start.sh --clean` — stop any lingering `relay_engine.py` processes and dedicated `browser_profiles/chrome` windows before starting.
 
 Or run the server directly without the launcher script:
 
@@ -86,16 +86,16 @@ To verify everything works before signing into live chats, open **Setup → 3 ·
 
 ## Adapter validation & live DOM check
 
-Validate all `adapters/*.json` files and embedded JS syntax:
+Validate all `adapters/*.json` files and `adapters/dom_helpers.js`:
 
 ```bash
-python3 check_adapters.py
+python3 tools/check_adapters.py
 ```
 
 Inspect live selector counts against any open supported tab in Chrome (read-only, isolated world):
 
 ```bash
-python3 check_adapters.py --cdp --port 9222
+python3 tools/check_adapters.py --cdp --port 9222
 ```
 
 ## Roadmap

@@ -2,8 +2,8 @@
 """Validate adapters/*.json and optionally check selectors against live Chrome tabs over CDP.
 
 Usage:
-    python3 check_adapters.py
-    python3 check_adapters.py --cdp [--port 9222] [--url chatgpt.com]
+    python3 tools/check_adapters.py
+    python3 tools/check_adapters.py --cdp [--port 9222] [--url chatgpt.com]
 """
 
 import argparse
@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 ADAPTERS_DIR = BASE_DIR / "adapters"
 REQUIRED_FIELDS = (
     "key",
@@ -94,16 +94,13 @@ def validate_adapters(adapters_dir=ADAPTERS_DIR):
             errors.append(f"{data['_file']}: variant_of={parent!r} does not match any adapter key")
 
     node = shutil.which("node")
-    if node:
-        try:
-            sys.path.insert(0, str(BASE_DIR))
-            import sites
-            js = f"const f1 = {sites.SERIALIZE_RESPONSE_JS};\nconst f2 = {sites.CHALLENGE_CHECK_JS};\n"
-            proc = subprocess.run([node, "--check", "-"], input=js, text=True, capture_output=True)
-            if proc.returncode != 0:
-                errors.append(f"sites.py embedded JS syntax check failed: {proc.stderr.strip()}")
-        except Exception as e:
-            errors.append(f"sites.py JS check error: {e}")
+    dom_js = ADAPTERS_DIR / "dom_helpers.js"
+    if not dom_js.exists():
+        errors.append(f"Missing {dom_js}")
+    elif node:
+        proc = subprocess.run([node, "--check", str(dom_js)], text=True, capture_output=True)
+        if proc.returncode != 0:
+            errors.append(f"dom_helpers.js syntax check failed: {proc.stderr.strip()}")
 
     return specs, errors
 

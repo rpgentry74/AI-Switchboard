@@ -912,7 +912,7 @@ function showTab(name) {
   });
   ["setup", "run", "runs"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== name));
   if (name === "runs") loadRuns();
-  if (name === "setup") api("/api/stats").then(st => { STATS = st.sites || {}; SUGG = st.suggestions || SUGG; refreshLabels(); }).catch(() => {});
+  if (name === "setup") api("/api/stats").then(st => { STATS = st.sites || {}; SUGG = st.suggestions || SUGG; if (st.adapters) applyAdapters(st.adapters); refreshLabels(); }).catch(() => {});
   renderHeaderDrawer();
 }
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -949,33 +949,49 @@ $("#settingsBtn").onclick = () => { $("#appMenu").open = false; settingsModal.op
 });
 
 // ------------------------- positions --------------------------
+let ADAPTERS = [];
+let SITE_NAME = {test: "Test"};
+let _adaptersSig = "";
+function applyAdapters(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const sig = JSON.stringify(list);
+  if (sig === _adaptersSig) return;
+  _adaptersSig = sig;
+  ADAPTERS = list;
+  const names = {test: "Test"};
+  for (const a of list) {
+    if (a && a.key) names[a.key] = a.label || a.key;
+  }
+  SITE_NAME = names;
+  if (typeof refreshLabels === "function") refreshLabels();
+}
+function _adapterForHost(h) {
+  const bare = (h || "").toLowerCase().replace(/^www\./, "");
+  return ADAPTERS.find(a => (a.hosts || []).some(ah => {
+    const lc = (ah || "").toLowerCase();
+    return lc === h || lc.replace(/^www\./, "") === bare;
+  })) || null;
+}
 function siteKey(link, testMode = $("#testMode").checked) {
   if (testMode) return "test";
   try {
     const u = new URL((link || "").trim());
     if (u.protocol !== "https:") return null;
-    const h = u.hostname.toLowerCase().replace(/^www\./, "");
+    const h = u.hostname.toLowerCase();
     const p = u.pathname || "";
-    if ((h === "chatgpt.com" || h === "chat.openai.com") && p.includes("/c/")) return "chatgpt";
-    if (h === "grok.com" && (p.includes("/c/") || p.includes("/chat/"))) return "grok";
-    if (h === "claude.ai" && /\/chat\/[^/]+/.test(p)) return "claude";
-    if (h === "gemini.google.com" && (/\/(?:u\/\d+\/)?app\/[^/]+/.test(p) || /\/(?:u\/\d+\/)?gem\/[^/]+\/[^/]+/.test(p))) return "gemini";
-    if (h === "meta.ai" && /\/(?:c|chat|prompt)\/[^/]+/.test(p)) return "meta";
-    return null;
+    const adapter = ADAPTERS.find(a => (a.hosts || []).some(ah => (ah || "").toLowerCase() === h)) || null;
+    if (!adapter) return null;
+    return (adapter.url_patterns || []).some(pat => new RegExp(pat).test(p)) ? adapter.key : null;
   } catch { return null; }
 }
-const SITE_NAME = {grok: "Grok", chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", meta: "Meta AI", test: "Test"};
 function siteNameFor(link, testMode) {
   if (testMode) return "Test";
   const k = siteKey(link, false);
-  if (k) return SITE_NAME[k];
+  if (k && SITE_NAME[k]) return SITE_NAME[k];
   try {
-    const h = new URL((link || "").trim()).hostname.toLowerCase().replace(/^www\./, "");
-    if (h === "chatgpt.com" || h === "chat.openai.com") return "ChatGPT";
-    if (h === "grok.com") return "Grok";
-    if (h === "claude.ai") return "Claude";
-    if (h === "gemini.google.com") return "Gemini";
-    if (h === "meta.ai") return "Meta AI";
+    const h = new URL((link || "").trim()).hostname.toLowerCase();
+    const adapter = _adapterForHost(h);
+    if (adapter) return adapter.label || SITE_NAME[adapter.key] || "?";
   } catch {}
   return "?";
 }
@@ -2001,6 +2017,7 @@ async function poll() {
   try {
     const s = await api("/api/state");
     FILL_INS = s.fill_ins || FILL_INS;
+    if (s.adapters) applyAdapters(s.adapters);
     if (s.capabilities) { CAPS = s.capabilities; refreshCapabilities(); }
     current = s;
     if (s.run) await ensureLabels(s.run);
@@ -2100,6 +2117,7 @@ async function openRun(id) {
   try {
     const [s, st] = await Promise.all([api("/api/state"), api("/api/stats").catch(() => ({sites: {}}))]);
     FILL_INS = s.fill_ins || FILL_INS;
+    if (s.adapters) applyAdapters(s.adapters);
     if (s.capabilities) { CAPS = s.capabilities; refreshCapabilities(); }
     STATS = st.sites || {};
     SUGG = st.suggestions || SUGG;

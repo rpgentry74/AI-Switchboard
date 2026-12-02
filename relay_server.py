@@ -2,7 +2,7 @@
 """Local web page for the relay.  Run:  python3 relay_server.py
 Then open http://127.0.0.1:8765 in your normal browser.
 
-Only accepts connections from this computer. Starts relay_test.py as a
+Only accepts connections from this computer. Starts relay_engine.py as a
 separate process for each run; the relay does all the browser work.
 Standard library only.
 """
@@ -10,6 +10,7 @@ Standard library only.
 import argparse
 import atexit
 import json
+import logging
 import os
 import re
 import shutil
@@ -25,7 +26,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import relay_test as engine
+import relay_engine as engine
+
+
+log = logging.getLogger(__name__)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -226,7 +230,8 @@ def is_relay_pid(pid):
         return False
     cmd = _proc_cmdline(pid)
     if cmd is not None:
-        return "relay_test.py" in " ".join(cmd)
+        joined = " ".join(cmd)
+        return "relay_engine.py" in joined or "relay_test.py" in joined
     return True
 
 
@@ -249,7 +254,8 @@ def _iter_proc_cmdlines():
 def list_relay_pids():
     pids = []
     for p, cmd in _iter_proc_cmdlines():
-        if "relay_test.py" in " ".join(cmd):
+        joined = " ".join(cmd)
+        if "relay_engine.py" in joined or "relay_test.py" in joined:
             pids.append(p)
     return sorted(pids)
 
@@ -266,7 +272,7 @@ def list_profile_chrome_pids(include_connect=True):
         joined = " ".join(cmd)
         if needle not in joined:
             continue
-        if "relay_server.py" in joined or "relay_test.py" in joined or _is_shell_cmd(cmd):
+        if "relay_server.py" in joined or "relay_engine.py" in joined or "relay_test.py" in joined or _is_shell_cmd(cmd):
             continue
         if not include_connect and "--remote-debugging-port=9222" in joined:
             continue
@@ -545,12 +551,12 @@ def start(body):
             json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
         LAST_FILE.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 
-        with open(run_dir / "log.txt", "w", encoding="utf-8") as log:
+        with open(run_dir / "log.txt", "w", encoding="utf-8") as log_f:
             proc = subprocess.Popen(
-                [sys.executable, "-u", str(BASE_DIR / "relay_test.py"),
+                [sys.executable, "-u", str(BASE_DIR / "relay_engine.py"),
                  "--run", str(run_dir)],
                 cwd=BASE_DIR, stdin=subprocess.PIPE,
-                stdout=log, stderr=subprocess.STDOUT, text=True,
+                stdout=log_f, stderr=subprocess.STDOUT, text=True,
                 start_new_session=True,  # Ctrl+C on the server won't kill a run
             )
         active["proc"], active["dir"] = proc, run_dir
@@ -921,6 +927,7 @@ def state():
         "server_time": engine.now(),
         "last": read_json(LAST_FILE, None),
         "fill_ins": engine.FILL_INS,
+        "adapters": engine.adapter_url_rules(),
         "capabilities": detect_capabilities(),
     }
 
@@ -990,6 +997,7 @@ def stats():
         suggestions[site] = {"seconds": secs, "source": source}
     return 200, {"sites": summary, "suggestions": suggestions,
                  "browser_defaults": engine.BROWSER_DEFAULTS,
+                 "adapters": engine.adapter_url_rules(),
                  "capabilities": detect_capabilities()}
 
 
