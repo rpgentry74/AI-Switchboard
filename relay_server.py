@@ -996,7 +996,7 @@ def stats():
         secs, source = engine.suggest_timeout(site, summary)
         suggestions[site] = {"seconds": secs, "source": source}
     return 200, {"sites": summary, "suggestions": suggestions,
-                 "browser_defaults": engine.BROWSER_DEFAULTS,
+                 "browser_defaults": engine.effective_browser_defaults(),
                  "adapters": engine.adapter_url_rules(),
                  "capabilities": detect_capabilities()}
 

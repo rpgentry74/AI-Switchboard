@@ -882,8 +882,10 @@ let SUGG = {
   meta: {seconds: 600, source: "starting value"},
   test: {seconds: 60, source: "starting value"},
 };
-const BROWSER_PROVEN = {browser: "launch", confirm_send: false, readiness: false, virtual_display: false};
 let CAPS = {xvfb: true, x11vnc: false, novnc: false, vncviewer: false, xpra: false, live_mode: null};
+function defaultBrowser() {
+  return {browser: "launch", confirm_send: false, readiness: false, virtual_display: CAPS.xvfb !== false};
+}
 let files = [];
 let current = {run: null, status: {}, alive: false};
 let logOffset = 0, logRun = null, pendingShownFor = null, failShownFor = null, pauseRequested = false, stopRequested = false;
@@ -1166,8 +1168,9 @@ function refreshSummaryBar() {
 
 function refreshModeBadges() {
   const b = gatherBrowser();
+  const defs = defaultBrowser();
   const test = $("#testMode").checked;
-  const changed = Object.keys(BROWSER_PROVEN).filter(k => b[k] !== BROWSER_PROVEN[k]).length;
+  const changed = Object.keys(defs).filter(k => b[k] !== defs[k]).length;
   const tagParts = [];
   if (changed) tagParts.push(`${changed} custom`);
   if (test) tagParts.push("Test");
@@ -1187,6 +1190,7 @@ function refreshCapabilities() {
   const hasXvfb = CAPS.xvfb !== false;
   $("#b_vdisp").disabled = !hasXvfb;
   if (!hasXvfb) {
+    $("#b_vdisp").checked = false;
     $("#vdispHelp").textContent = "Xvfb is not installed on this machine (sudo apt install xvfb).";
   } else if (CAPS.x11vnc && CAPS.vncviewer) {
     $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size; use Open live window or Peek in the top bar.";
@@ -1199,6 +1203,7 @@ function refreshCapabilities() {
   } else {
     $("#vdispHelp").textContent = "Detected Xvfb only. Install TigerVNC (sudo apt install tigervnc-viewer) or use Peek in the top bar for screenshots.";
   }
+  refreshModeBadges();
 }
 
 function mirror() {
@@ -1324,7 +1329,7 @@ function gatherBrowser() {
   };
 }
 function fillBrowser(b) {
-  b = {...BROWSER_PROVEN, ...b};
+  b = {...defaultBrowser(), ...b};
   const el = $(`input[name=b_browser][value="${b.browser}"]`);
   if (el) el.checked = true;
   $("#b_confirm").checked = !!b.confirm_send; $("#b_ready").checked = !!b.readiness;
@@ -1336,7 +1341,7 @@ $("#settingsBody").addEventListener("change", () => {
   refreshModeBadges();
   clearTimeout(warnTimer); warnTimer = setTimeout(() => doPreview().catch(() => {}), 250);
 });
-$("#resetBrowser").onclick = () => { fillBrowser(BROWSER_PROVEN); doPreview().catch(() => {}); };
+$("#resetBrowser").onclick = () => { fillBrowser(defaultBrowser()); doPreview().catch(() => {}); };
 
 // ----------------------- clear / reset / undo -----------------------
 let undoSnap = null, toastTimer = null, loadedJSON = null;
@@ -1381,11 +1386,11 @@ $("#clearAll").onclick = async () => {
     $("#prompt").value = ""; files = []; $("#runName").value = "";
     $("#sameSetup").checked = false; $("#sameNote").checked = false;
     $("#setup1").disabled = false; $("#note1").disabled = false;
-    setRunDefaults(); timeoutsToSuggested(); fillBrowser(BROWSER_PROVEN);
+    setRunDefaults(); timeoutsToSuggested(); fillBrowser(defaultBrowser());
   });
 };
 $("#resetOptions").onclick = () => changeWithUndo("Options reset to defaults (links, notes and prompt kept)", () => {
-  setRunDefaults(); timeoutsToSuggested(); fillBrowser(BROWSER_PROVEN);
+  setRunDefaults(); timeoutsToSuggested(); fillBrowser(defaultBrowser());
 });
 $("#loadLast").onclick = async () => {
   try {
@@ -2093,7 +2098,7 @@ async function openRun(id) {
     <div class="row"><h2 style="margin:0;font-size:15.5px">${esc(s.name || d.id)}</h2>
       <button class="btn" type="button" id="againBtn" style="margin-left:auto">Run again</button></div>
     <div class="small" style="margin:4px 0 10px">${esc(d.id)} · ${esc(TERM_LABEL[d.status.termination] || d.status.state || "")} · ${d.status.rounds_total ?? s.rounds_total ?? (+s.rounds + 1)} round(s)${s.test_mode ? " · test mode" : ""}</div>
-    <div class="small" style="margin:-6px 0 10px">Browser: ${esc(Object.keys(BROWSER_PROVEN).filter(k => (s.browser || {})[k] !== undefined && (s.browser || {})[k] !== BROWSER_PROVEN[k]).map(k => k + "=" + (s.browser || {})[k]).join(", ") || "default")}</div>
+    <div class="small" style="margin:-6px 0 10px">Browser: ${esc(Object.keys(defaultBrowser()).filter(k => (s.browser || {})[k] !== undefined && (s.browser || {})[k] !== defaultBrowser()[k]).map(k => k + "=" + (s.browser || {})[k]).join(", ") || "default")}</div>
     ${d.code.length ? `<div class="field"><div class="lbl">Saved code</div>${d.code.map(c => `<button class="btn small" type="button" style="margin:2px" data-code="${esc(c)}">${esc(c)}</button>`).join("")}<pre class="log hidden" id="codeView" style="margin-top:6px"></pre></div>` : ""}
     <div class="msg"><div class="head"><b>Opening prompt</b></div><pre>${esc(s.prompt || "")}${s.include_files?.length ? "\n\n[+ " + s.include_files.length + " included file(s)]" : ""}</pre></div>
     ${ev}`;

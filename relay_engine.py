@@ -41,6 +41,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import sys
 import threading
@@ -60,11 +61,21 @@ BROWSER_DEFAULTS = {
     "browser": "launch",        # "launch" | "connect" (port 9222, else launch)
     "confirm_send": False,      # look for your message to appear after sending
     "readiness": False,         # check each conversation before the first send
-    "virtual_display": False,   # run Launch Chrome on an isolated Xvfb display
+    "virtual_display": True,    # run Launch Chrome on an isolated Xvfb display when installed
 }
 BROWSER_CHOICES = {
     "browser": {"launch", "connect"},
 }
+
+
+def default_virtual_display():
+    """Enable virtual display by default whenever Xvfb is installed."""
+    return bool(shutil.which("Xvfb"))
+
+
+def effective_browser_defaults():
+    """Return browser defaults with virtual_display matching Xvfb availability."""
+    return {**BROWSER_DEFAULTS, "virtual_display": default_virtual_display()}
 
 STOP_MODES = {"off", "first", "any"}
 DEFAULT_STOP_PHRASE = "[[RELAY_DONE]]"
@@ -163,7 +174,7 @@ def normalize(settings):
     s["stop_line_only"] = bool(s["stop_line_only"])
     s["final_handoff"] = bool(s["final_handoff"])
     raw_b = s.get("browser") or {}
-    b = dict(BROWSER_DEFAULTS)
+    b = effective_browser_defaults()
     for key in BROWSER_DEFAULTS:
         if key in raw_b:
             b[key] = raw_b[key]
@@ -222,7 +233,8 @@ def warnings(settings):
 
 def browser_summary(settings):
     b = normalize(settings)["browser"]
-    changed = [f"{k}={b[k]}" for k in BROWSER_DEFAULTS if b[k] != BROWSER_DEFAULTS[k]]
+    defaults = effective_browser_defaults()
+    changed = [f"{k}={b[k]}" for k in defaults if b[k] != defaults[k]]
     return "default" if not changed else ", ".join(changed)
 
 
@@ -765,19 +777,22 @@ def open_browser_for(s, link, r, open_first=None):
         return
 
     if b.get("virtual_display"):
-        import browser_options as bo
-        with bo.virtual_display(r.dir) as vd:
-            r.virtual_display = vd["display"]
-            r.virtual_backend = vd["backend"]
-            vsize = tuple(map(int, vd["size"].split("x"))) if vd.get("size") else None
-            print(f"Using virtual display {vd['display']} ({vd['backend']}, {vd.get('size', 'default')}).", flush=True)
-            try:
-                with open_browser(link, front=True, window_size=vsize) as (context, page):
-                    yield context, page, False
-            finally:
-                r.virtual_display = None
-                r.virtual_backend = None
-        return
+        if not shutil.which("Xvfb"):
+            print("Virtual display requested, but Xvfb is not installed; falling back to normal Chrome.", flush=True)
+        else:
+            import browser_options as bo
+            with bo.virtual_display(r.dir) as vd:
+                r.virtual_display = vd["display"]
+                r.virtual_backend = vd["backend"]
+                vsize = tuple(map(int, vd["size"].split("x"))) if vd.get("size") else None
+                print(f"Using virtual display {vd['display']} ({vd['backend']}, {vd.get('size', 'default')}).", flush=True)
+                try:
+                    with open_browser(link, front=True, window_size=vsize) as (context, page):
+                        yield context, page, False
+                finally:
+                    r.virtual_display = None
+                    r.virtual_backend = None
+            return
 
     with launch_fn(link) as (context, page):
         yield context, page, False
@@ -1531,7 +1546,8 @@ def main():
     g.add_argument("--browser", choices=["launch", "connect"], default="launch")
     g.add_argument("--confirm-send", action="store_true")
     g.add_argument("--readiness", action="store_true")
-    g.add_argument("--virtual-display", action="store_true", help="run Launch Chrome on an isolated Xvfb display")
+    g.add_argument("--virtual-display", action=argparse.BooleanOptionalAction, default=None,
+                   help="run Launch Chrome on an isolated Xvfb display (default: on when Xvfb is installed)")
     args = parser.parse_args()
 
     if args.run:
@@ -1565,7 +1581,7 @@ def main():
             "browser": args.browser,
             "confirm_send": args.confirm_send,
             "readiness": args.readiness,
-            "virtual_display": args.virtual_display,
+            **({"virtual_display": args.virtual_display} if args.virtual_display is not None else {}),
         },
     })
 

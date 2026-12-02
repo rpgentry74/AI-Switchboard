@@ -1,11 +1,14 @@
 """Tests for relay_engine settings, formatting, end-to-end test runs, and recovery."""
 
+import io
 import json
 import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -214,6 +217,44 @@ class EngineRunAndRecoveryTests(unittest.TestCase):
                     {"round": 1, "position": 0}, "First (Test)", "while waiting", 120
                 )
             t2.join(timeout=3.0)
+
+    def test_virtual_display_defaults_to_xvfb_availability(self):
+        with mock.patch.object(relay_engine.shutil, "which", return_value="/usr/bin/Xvfb"):
+            self.assertTrue(relay_engine.normalize({})["browser"]["virtual_display"])
+            self.assertFalse(relay_engine.normalize({"browser": {"virtual_display": False}})["browser"]["virtual_display"])
+        with mock.patch.object(relay_engine.shutil, "which", return_value=None):
+            self.assertFalse(relay_engine.normalize({})["browser"]["virtual_display"])
+
+    def test_open_browser_for_falls_back_when_xvfb_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run_fallback"
+            run_dir.mkdir()
+            _write_run_settings(run_dir, test_mode=False, browser={"browser": "launch", "virtual_display": True})
+            r = relay_engine.Run(run_dir)
+            s = r.settings
+
+            calls = []
+
+            @contextmanager
+            def fake_open_browser(conv, front=True, window_size=None):
+                calls.append((conv, front, window_size))
+                yield "ctx", "page"
+
+            fake_browser_mod = types.ModuleType("browser")
+            fake_browser_mod.open_browser = fake_open_browser
+            fake_bo_mod = types.ModuleType("browser_options")
+            fake_bo_mod.virtual_display = mock.Mock()
+
+            buf = io.StringIO()
+            with mock.patch.object(relay_engine.shutil, "which", return_value=None), \
+                 mock.patch.dict(sys.modules, {"browser": fake_browser_mod, "browser_options": fake_bo_mod}), \
+                 redirect_stdout(buf):
+                with relay_engine.open_browser_for(s, "https://chatgpt.com/c/test-1", r) as (ctx, pg, shared):
+                    self.assertEqual((ctx, pg, shared), ("ctx", "page", False))
+
+            self.assertEqual(calls, [("https://chatgpt.com/c/test-1", True, None)])
+            fake_bo_mod.virtual_display.assert_not_called()
+            self.assertIn("falling back to normal Chrome", buf.getvalue())
 
 
 if __name__ == "__main__":
