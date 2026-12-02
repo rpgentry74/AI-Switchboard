@@ -90,10 +90,22 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 syst
 .skip-link:focus { left: 12px; }
 
 header {
-  display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  position: sticky; top: 0; z-index: 10;
   background: var(--panel); border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; z-index: 10; flex-wrap: wrap;
 }
+.header-bar {
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px; flex-wrap: wrap;
+}
+.header-drawer {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 16px; border-top: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 13.5px;
+}
+.header-drawer.warn { background: var(--warn-bg); color: var(--warn); border-top-color: var(--warn); }
+.header-drawer.info { background: var(--sent-bg); color: var(--sent); border-top-color: var(--sent); }
+.header-drawer .drawer-msg { flex: 1 1 280px; min-width: 0; }
+.header-drawer .drawer-msg b { margin-right: 6px; }
+.header-drawer .drawer-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 header h1 { font-size: 17px; margin: 0; white-space: nowrap; }
 nav { display: flex; gap: 4px; align-items: center; }
 nav button {
@@ -128,7 +140,7 @@ nav button[aria-current="page"] { color: var(--accent); background: var(--bg); b
 .theme button:hover { color: var(--text); }
 .theme button[aria-pressed="true"] { background: var(--accent-btn); color: var(--accent-btn-text); }
 
-main { max-width: 1200px; margin: 0 auto; padding: 14px 16px 96px; }
+main { max-width: 1200px; margin: 0 auto; padding: 14px 16px 28px; }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
 section > h2 { font-size: 15.5px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -287,8 +299,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 .chip.need { border-color: var(--warn); border-width: 2px; }
 .chip.need span { color: var(--warn); }
 
-.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px; z-index: 9; }
-.bar .inner { max-width: 1200px; margin: 0 auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #barSummary.has-problems { color: var(--warn); font-weight: 600; }
 
 .opt { border-top: 1px solid var(--line); padding: 11px 0; display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
@@ -327,7 +337,7 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 #modalInput { margin-bottom: 14px; }
 
 #toast {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: 72px;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px;
   background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; z-index: 20;
   display: flex; gap: 12px; align-items: center; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: 13.5px; font-weight: 500;
 }
@@ -338,42 +348,52 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 <a class="skip-link" href="#mainContent">Skip to main content</a>
 
 <header>
-  <h1>AI Switchboard</h1>
-  <nav aria-label="Main views">
-    <button type="button" data-tab="setup" aria-current="page">Setup</button>
-    <button type="button" data-tab="run">Run</button>
-    <button type="button" data-tab="runs">Runs</button>
-  </nav>
-  <div class="header-right">
-    <div class="hgroup" role="group" aria-label="Run status">
-      <button type="button" id="pill" aria-live="polite" title="Current relay status (click to open Run tab)">Idle</button>
-      <span id="modeBadge" class="mode-badge hidden" aria-live="polite"></span>
-    </div>
-    <span class="hsep" aria-hidden="true"></span>
-    <div class="hgroup" role="group" aria-label="Browser controls">
-      <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span id="openBrowserLabel">Open browser</span><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
-      <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
-    </div>
-    <span class="hsep" aria-hidden="true"></span>
-    <details class="menu" id="appMenu">
-      <summary class="btn small icon-btn" id="appMenuBtn" aria-label="Settings and tools" title="Settings, theme, and cleanup">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-        <span class="sr-only">Settings and tools</span>
-      </summary>
-      <div class="menu-pop" role="group" aria-label="Settings and tools">
-        <button class="btn small" type="button" id="settingsBtn" aria-haspopup="dialog">Browser &amp; relay settings&hellip; <span id="settingsTag" class="small" style="margin-left:auto"></span></button>
-        <hr>
-        <div class="menu-label">Theme</div>
-        <div class="theme" role="group" aria-label="Color theme">
-          <button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
-        </div>
-        <hr>
-        <button class="btn small danger" type="button" id="headerCleanupBtn" title="Stop lingering relay processes and close dedicated Chrome windows (browser_profiles/chrome)">Clean up instances</button>
+  <div class="header-bar">
+    <h1>AI Switchboard</h1>
+    <nav aria-label="Main views">
+      <button type="button" data-tab="setup" aria-current="page">Setup</button>
+      <button type="button" data-tab="run">Run</button>
+      <button type="button" data-tab="runs">Runs</button>
+    </nav>
+    <div class="header-right">
+      <div class="hgroup" role="group" aria-label="Run status">
+        <button type="button" id="pill" aria-live="polite" title="Current relay status (click to open Run tab)">Idle</button>
+        <span id="modeBadge" class="mode-badge hidden" aria-live="polite"></span>
       </div>
-    </details>
+      <span class="hsep" aria-hidden="true"></span>
+      <div class="hgroup" id="headerLaunchGroup" role="group" aria-label="Start relay">
+        <button class="btn small" type="button" id="toReview">Preview</button>
+        <button class="btn small primary" type="button" id="startBtn">Start relay</button>
+      </div>
+      <div class="hgroup" role="group" aria-label="Browser controls">
+        <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span id="openBrowserLabel">Open browser</span><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
+        <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
+      </div>
+      <span class="hsep" aria-hidden="true"></span>
+      <details class="menu" id="appMenu">
+        <summary class="btn small icon-btn" id="appMenuBtn" aria-label="Settings and tools" title="Settings, theme, and cleanup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="sr-only">Settings and tools</span>
+        </summary>
+        <div class="menu-pop" role="group" aria-label="Settings and tools">
+          <button class="btn small" type="button" id="settingsBtn" aria-haspopup="dialog">Browser &amp; relay settings&hellip; <span id="settingsTag" class="small" style="margin-left:auto"></span></button>
+          <hr>
+          <div class="menu-label">Theme</div>
+          <div class="theme" role="group" aria-label="Color theme">
+            <button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <hr>
+          <button class="btn small danger" type="button" id="headerCleanupBtn" title="Stop lingering relay processes and close dedicated Chrome windows (browser_profiles/chrome)">Clean up instances</button>
+        </div>
+      </details>
+    </div>
+  </div>
+  <div id="headerDrawer" class="header-drawer hidden" role="alert" aria-live="polite">
+    <div class="drawer-msg" id="drawerMsg"></div>
+    <div class="drawer-actions" id="drawerActions"></div>
   </div>
 </header>
 
@@ -412,6 +432,7 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <div class="basics-item">
       <label class="opts" style="font-weight:400"><input type="checkbox" id="pauseEvery"> Pause before every turn</label>
     </div>
+    <span class="small" id="barSummary" aria-live="polite" style="margin-left:auto">Paste two conversation links and enter a prompt to start.</span>
   </div>
 
   <section aria-labelledby="h-conv">
@@ -587,19 +608,8 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
     <h2 id="failTitle">Attention needed</h2>
     <div class="banner warn" id="failError"></div>
     <div class="small" id="failMeta" style="margin:-4px 0 10px"></div>
-    <div class="row" id="sendFailBtns">
-      <button class="btn primary" type="button" id="showTabBtn">Show tab</button>
-      <button class="btn primary hidden" type="button" id="attachSendBtn" title="Open the hidden Chrome window interactively via xpra">Open live window</button>
-      <button class="btn" type="button" id="peekSendBtn">Peek</button>
-      <button class="btn" type="button" id="resendBtn">It was NOT sent &rarr; Resend</button>
-      <button class="btn" type="button" id="wasSentBtn">It WAS sent &rarr; Continue to reading</button>
-      <button class="btn danger" type="button" data-end>End run</button>
-    </div>
     <div id="readFailBox">
       <div class="row" id="readFailBtns" style="margin-bottom:10px">
-        <button class="btn" type="button" id="showTabReadBtn">Show tab</button>
-        <button class="btn" type="button" id="peekFailBtn">Peek</button>
-        <button class="btn hidden" type="button" id="attachFailBtn">Open live window</button>
         <button class="btn" type="button" id="readNowBtn" title="Hot-reload adapter selectors and check immediately without starting a long wait">Read now</button>
         <button class="btn" type="button" id="retryBtn">Keep waiting</button>
         <button class="btn" type="button" id="skipBtn">Skip this turn</button>
@@ -835,15 +845,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 
 <div id="toast" class="hidden" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastUndo">Undo</button></div>
 
-<div class="bar" id="setupBar">
-  <div class="inner">
-    <span class="small" id="barSummary" aria-live="polite">Paste two conversation links and enter a prompt to start.</span>
-    <span style="margin-left:auto"></span>
-    <button class="btn" type="button" id="toReview">Preview</button>
-    <button class="btn primary" type="button" id="startBtn">Start relay</button>
-  </div>
-</div>
-
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -939,6 +940,7 @@ let logOffset = 0, logRun = null, pendingShownFor = null, failShownFor = null, p
 let lastPeekSeen = null, peekPending = false, liveViewPoppedOut = false;
 let runLabels = {}, transcriptSize = -1, transcriptRun = null;
 let liveRoundsFor = null, liveRoundsVal = null, showProblems = false, autoLogFor = null;
+let activeTab = "setup", setupNotice = "", dismissedAlertKey = null, lastDrawerKey = null;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -953,14 +955,15 @@ const clock = secs => { secs = Math.max(0, Math.floor(secs)); const h = Math.flo
 
 // ---------------------------- tabs & modals ----------------------------
 function showTab(name) {
+  activeTab = name;
   $$("nav button").forEach(b => {
     const on = b.dataset.tab === name;
     b.setAttribute("aria-current", on ? "page" : "false");
   });
   ["setup", "run", "runs"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== name));
-  $("#setupBar").classList.toggle("hidden", name !== "setup");
   if (name === "runs") loadRuns();
   if (name === "setup") api("/api/stats").then(st => { STATS = st.sites || {}; SUGG = st.suggestions || SUGG; refreshLabels(); }).catch(() => {});
+  renderHeaderDrawer();
 }
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $("#pill").onclick = () => showTab("run");
@@ -1183,10 +1186,13 @@ function refreshSummaryBar() {
   if (missing.length) {
     bar.textContent = (showProblems ? "Fix before starting: " : "Still needed: ") + missing.join(", ") + ".";
     bar.classList.toggle("has-problems", showProblems);
+    if (showProblems) setupNotice = "Fix before starting: " + missing.join(", ") + ".";
   } else {
     bar.textContent = `Ready · ${labelOf(0)} ↔ ${labelOf(1)} · ${$("#roundsResult").textContent}`;
     bar.classList.remove("has-problems");
+    if (setupNotice) setupNotice = "";
   }
+  renderHeaderDrawer();
 }
 
 function refreshModeBadges() {
@@ -1493,15 +1499,22 @@ async function startRelay() {
   refreshSummaryBar();
   try {
     const p = await doPreview();
-    if (p.problems.length) { previewModal.open(); return; }
+    if (p.problems.length) {
+      setupNotice = p.problems.join(" · ");
+      renderHeaderDrawer();
+      previewModal.open();
+      return;
+    }
     previewModal.close();
     const willClose = current.can_close && current.status?.browser_open && TERMINAL.includes(current.status?.state);
     const note = willClose ? "\n\nThe previous run's browser window will be closed first." : "";
     if (!await ask(p.summary + note + "\n\nStart now?", "Start relay")) return;
     await api("/api/start", gather());
+    setupNotice = ""; dismissedAlertKey = null; showProblems = false;
     pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
     lastPeekSeen = null; peekPending = false; $("#peekImg").classList.add("hidden"); $("#peekImg").removeAttribute("src");
     liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
+    refreshSummaryBar();
     showTab("run"); poll();
   } catch (e) {
     if (e.data?.can_cleanup) {
@@ -1510,16 +1523,19 @@ async function startRelay() {
           const cr = await api("/api/cleanup", {include_connect_chrome: true});
           toast(`Cleaned up ${cr.closed_relays || 0} relay process(es) and ${cr.closed_chrome || 0} Chrome process(es).`, null);
           await api("/api/start", gather());
+          setupNotice = ""; dismissedAlertKey = null; showProblems = false;
           pendingShownFor = null; failShownFor = null; pauseRequested = false; stopRequested = false; transcriptSize = -1; autoLogFor = null;
-    lastPeekSeen = null; peekPending = false; $("#peekImg").classList.add("hidden"); $("#peekImg").removeAttribute("src");
+          lastPeekSeen = null; peekPending = false; $("#peekImg").classList.add("hidden"); $("#peekImg").removeAttribute("src");
           liveRoundsFor = null; liveRoundsVal = null; $("#roundsLiveNote").textContent = "";
+          refreshSummaryBar();
           showTab("run"); poll();
           return;
-        } catch (e2) { tell(e2.message); return; }
+        } catch (e2) { setupNotice = e2.message; renderHeaderDrawer(); return; }
       }
       return;
     }
-    tell(e.message + (e.data?.problems ? "\n\n" + e.data.problems.join("\n") : ""));
+    setupNotice = e.message + (e.data?.problems ? ": " + e.data.problems.join(" · ") : "");
+    renderHeaderDrawer();
   }
   finally { btn.disabled = false; }
 }
@@ -1561,9 +1577,132 @@ function drawChips(st) {
   }).join("");
 }
 
+function getBrowserFlags() {
+  const st = current.status || {}, state = st.state, live = current.alive;
+  const inst = current.instances || {};
+  const chromeOpen = (inst.chrome || 0) > 0;
+  const connectChrome = Boolean(inst.connect_chrome);
+  const activeRun = live && !TERMINAL.includes(state);
+  const canVncAttach = Boolean(st.virtual_display) && st.virtual_backend === "xvfb" && Boolean(CAPS.x11vnc) && (Boolean(CAPS.novnc) || Boolean(CAPS.vncviewer));
+  const canXpraAttach = Boolean(st.virtual_display) && st.virtual_backend === "xpra" && Boolean(CAPS.xpra);
+  const canAttach = (live || Boolean(st.browser_open)) && (canVncAttach || canXpraAttach);
+  const isXvfbOnly = activeRun && Boolean(st.virtual_display) && !canAttach;
+  const isLaunchActive = activeRun && !connectChrome && !st.virtual_display;
+  const canPeek = activeRun && (state !== "running" || Boolean(st.can_show_tab));
+  const canShowTab = activeRun && (state === "send_failed" || state === "read_failed" || state === "not_ready" || state === "paused" || Boolean(st.can_show_tab));
+  return {st, state, live, inst, chromeOpen, connectChrome, activeRun, canVncAttach, canXpraAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab};
+}
+
+function readFailTitle(st) {
+  const titles = {
+    still_working: `${st.label} appears to still be generating`,
+    cant_read: `Can't read ${st.label}'s reply from the page`,
+    capture_failed: `Capturing ${st.label}'s reply failed`,
+    needs_attention: `${st.label} needs your attention on the tab`,
+  };
+  return titles[st.read_reason || ""] || `Reading ${st.label} failed`;
+}
+
+function drawerBtn(label, onClick, cls = "") {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn small" + (cls ? " " + cls : "");
+  btn.textContent = label;
+  btn.onclick = onClick;
+  return btn;
+}
+
+function renderHeaderDrawer() {
+  const drawer = $("#headerDrawer"), msgEl = $("#drawerMsg"), actEl = $("#drawerActions");
+  if (!drawer || !msgEl || !actEl) return;
+  const bf = getBrowserFlags();
+  const {st, state, live, canAttach, canPeek, canShowTab} = bf;
+
+  let kind = "", html = "", buttons = [], key = "";
+  const addInspectBtns = (primaryTab = false) => {
+    if (canAttach) buttons.push(drawerBtn("Open live window", () => attachVirtualDisplay(), primaryTab ? "primary" : ""));
+    else if (canShowTab) buttons.push(drawerBtn("Show tab", () => cmd("show_tab"), primaryTab ? "primary" : ""));
+    if (canPeek) buttons.push(drawerBtn("Peek", requestPeek));
+  };
+
+  if (live && state === "send_failed") {
+    kind = "warn";
+    key = `send_failed:${current.run}:${st.updated}:${activeTab}:${canAttach}:${canPeek}:${canShowTab}`;
+    html = `<b>Send to ${esc(st.label || "AI")} failed</b> ${esc(st.error || "Outcome unknown.")} Check the tab, then choose.`;
+    addInspectBtns(true);
+    buttons.push(drawerBtn("It was NOT sent → Resend", async () => {
+      if (await ask("Only resend if you checked the tab and the message is NOT there. Resend?", "Resend")) cmd("resend");
+    }));
+    buttons.push(drawerBtn("It WAS sent → Continue", () => cmd("was_sent")));
+    buttons.push(drawerBtn("End run", async () => { if (await ask(END_CONFIRM, "End run")) cmd("end"); }, "danger"));
+    if (activeTab !== "run") buttons.push(drawerBtn("Open Run", () => showTab("run")));
+  } else if (live && state === "read_failed") {
+    kind = "warn";
+    const waitFirst = (st.read_reason || "") === "still_working";
+    key = `read_failed:${current.run}:${st.updated}:${activeTab}:${canAttach}:${canPeek}:${canShowTab}`;
+    html = `<b>${esc(readFailTitle(st))}</b> ${esc(st.read_hint || st.error || "Reading failed.")}`;
+    addInspectBtns(false);
+    buttons.push(drawerBtn("Read now", () => cmd("read_now"), waitFirst ? "" : "primary"));
+    buttons.push(drawerBtn("Keep waiting", () => cmd("retry_read"), waitFirst ? "primary" : ""));
+    buttons.push(drawerBtn("Paste / details", () => {
+      showTab("run");
+      if (!$("#pasteReplyDetails").classList.contains("hidden")) $("#pasteReplyDetails").open = true;
+      $("#failPanel").scrollIntoView({behavior: "smooth", block: "nearest"});
+    }));
+    buttons.push(drawerBtn("End run", async () => { if (await ask(END_CONFIRM, "End run")) cmd("end"); }, "danger"));
+  } else if (live && state === "not_ready") {
+    kind = "warn";
+    key = `not_ready:${current.run}:${st.updated}:${activeTab}:${canAttach}:${canPeek}:${canShowTab}`;
+    html = `<b>Not every conversation is ready</b> Nothing has been sent yet.`;
+    addInspectBtns(false);
+    buttons.push(drawerBtn("Check again", () => cmd("check_again"), "primary"));
+    buttons.push(drawerBtn("Start anyway", async () => {
+      if (await ask("Start even though not every conversation looks ready?", "Start anyway")) cmd("start_anyway");
+    }));
+    buttons.push(drawerBtn("End run", async () => { if (await ask(END_CONFIRM, "End run")) cmd("end"); }, "danger"));
+    if (activeTab !== "run") buttons.push(drawerBtn("Open Run", () => showTab("run")));
+  } else if (live && state === "paused" && activeTab !== "run") {
+    kind = "info";
+    key = `paused:${current.run}:${st.updated}`;
+    html = `<b>Paused</b> before sending to ${esc(st.label || "AI")}.`;
+    buttons.push(drawerBtn("Review & resume", () => showTab("run"), "primary"));
+  } else if (!live && state === "failed" && dismissedAlertKey !== `${current.run}:${st.updated}`) {
+    kind = "warn";
+    key = `failed:${current.run}:${st.updated}`;
+    html = `<b>Run failed</b> ${esc(st.detail || "Unexpected error.")}`;
+    buttons.push(drawerBtn("View log", () => { showTab("run"); $("#logDetails").open = true; }, "primary"));
+    buttons.push(drawerBtn("Dismiss", () => { dismissedAlertKey = `${current.run}:${st.updated}`; renderHeaderDrawer(); }));
+  } else if (setupNotice) {
+    kind = "warn";
+    key = `setup:${setupNotice}`;
+    html = `<b>Setup</b> ${esc(setupNotice)}`;
+    buttons.push(drawerBtn("Dismiss", () => { setupNotice = ""; showProblems = false; refreshSummaryBar(); }));
+  }
+
+  if (!kind) {
+    drawer.classList.add("hidden");
+    drawer.classList.remove("warn", "info");
+    if (lastDrawerKey !== null) {
+      lastDrawerKey = null;
+      msgEl.textContent = "";
+      actEl.textContent = "";
+    }
+    return;
+  }
+
+  drawer.classList.remove("hidden", "warn", "info");
+  drawer.classList.add(kind);
+  if (key !== lastDrawerKey) {
+    lastDrawerKey = key;
+    msgEl.innerHTML = html;
+    actEl.textContent = "";
+    buttons.forEach(b => actEl.appendChild(b));
+  }
+}
+
 function drawRun() {
-  const st = current.status || {}, state = st.state;
-  const live = current.alive;
+  const bf = getBrowserFlags();
+  const {st, state, live, inst, chromeOpen, activeRun, canVncAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab} = bf;
   const pill = $("#pill");
   let pillText = "Idle";
   if (current.run) {
@@ -1599,17 +1738,7 @@ function drawRun() {
   $("#stopBtn").disabled = !running;
   $("#stopBtn").textContent = stopRequested ? "Cancel stop" : "Stop at next handoff";
   $("#stopBtn").setAttribute("aria-pressed", String(Boolean(running && stopRequested)));
-  const inst = current.instances || {};
-  const chromeOpen = (inst.chrome || 0) > 0;
-  const connectChrome = Boolean(inst.connect_chrome);
-  const activeRun = live && !TERMINAL.includes(state);
-  const canVncAttach = Boolean(st.virtual_display) && st.virtual_backend === "xvfb" && Boolean(CAPS.x11vnc) && (Boolean(CAPS.novnc) || Boolean(CAPS.vncviewer));
-  const canXpraAttach = Boolean(st.virtual_display) && st.virtual_backend === "xpra" && Boolean(CAPS.xpra);
-  const canAttach = (live || Boolean(st.browser_open)) && (canVncAttach || canXpraAttach);
-  const isXvfbOnly = activeRun && Boolean(st.virtual_display) && !canAttach;
-  const isLaunchActive = activeRun && !connectChrome && !st.virtual_display;
-  const canPeek = activeRun && (state !== "running" || Boolean(st.can_show_tab));
-  const canShowTab = activeRun && (state === "send_failed" || state === "read_failed" || Boolean(st.can_show_tab));
+  $("#headerLaunchGroup").classList.toggle("hidden", activeRun);
 
   const hdrBtn = $("#openBrowserBtn");
   const hdrLbl = $("#openBrowserLabel");
@@ -1642,11 +1771,7 @@ function drawRun() {
     hdrPeek.classList.add("hidden");
   }
 
-  ["#attachSendBtn", "#attachFailBtn", "#peekAttachBtn"].forEach(s => $(s).classList.toggle("hidden", !canAttach));
-  $("#showTabBtn").classList.toggle("hidden", canAttach);
-  $("#showTabReadBtn").classList.toggle("hidden", canAttach);
-  $("#peekSendBtn").disabled = !canPeek;
-  $("#peekFailBtn").disabled = !canPeek;
+  $("#peekAttachBtn").classList.toggle("hidden", !canAttach);
   if (st.peek_updated && st.peek_updated !== lastPeekSeen) {
     lastPeekSeen = st.peek_updated;
     peekPending = false;
@@ -1708,44 +1833,29 @@ function drawRun() {
       `<label for="ptmo${i}">${esc((runLabels[current.run] || NAMES)[i] || NAMES[i])}: <input type="number" min="1" id="ptmo${i}" value="${Math.round(t / 60)}"> min</label>`).join("");
   }
 
-  const failed = live && ["send_failed", "read_failed"].includes(state);
-  $("#failPanel").classList.toggle("hidden", !failed);
-  if (failed) {
-    const send = state === "send_failed";
+  const readFail = live && state === "read_failed";
+  $("#failPanel").classList.toggle("hidden", !readFail);
+  if (readFail) {
     const reason = st.read_reason || "";
-    const READ_TITLES = {
-      still_working: `${st.label} appears to still be generating`,
-      cant_read: `Can't read ${st.label}'s reply from the page`,
-      capture_failed: `Capturing ${st.label}'s reply failed`,
-      needs_attention: `${st.label} needs your attention on the tab`,
-    };
-    $("#failTitle").textContent = send
-      ? `Send to ${st.label} failed: outcome unknown`
-      : (READ_TITLES[reason] || `Reading ${st.label} failed`);
-    $("#failError").textContent = send
-      ? ((st.error || "") + " Check the conversation tab first, then choose.")
-      : (st.read_hint || st.error || "Reading failed.");
-    $("#failMeta").textContent = send ? "" : (`Details: ${st.error || ""}` + (st.poll_status ? ` · Last status: ${st.poll_status}` : ""));
-    $("#failMeta").classList.toggle("hidden", send || !st.error);
-    $("#sendFailBtns").classList.toggle("hidden", !send);
-    $("#readFailBox").classList.toggle("hidden", send);
-    if (!send) {
-      const waitFirst = reason === "still_working";
-      $("#readNowBtn").classList.toggle("primary", !waitFirst);
-      $("#retryBtn").classList.toggle("primary", waitFirst);
-      const afterSend = !String(st.when || "").startsWith("before");
-      $("#pasteReplyDetails").classList.toggle("hidden", !afterSend);
-      if (failShownFor !== st.updated) {
-        failShownFor = st.updated;
-        $("#retryMinutes").dataset.for = st.updated;
-        $("#retryMinutes").value = Math.max(1, Math.round((st.timeout || 600) / 60));
-        $("#retryMinutes").dataset.orig = $("#retryMinutes").value;
-        $("#retryPersist").checked = false;
-        $("#pastedReply").value = "";
-        $("#pasteReplyDetails").open = afterSend && (reason === "cant_read" || reason === "capture_failed");
-      }
+    $("#failTitle").textContent = readFailTitle(st);
+    $("#failError").textContent = st.read_hint || st.error || "Reading failed.";
+    $("#failMeta").textContent = `Details: ${st.error || ""}` + (st.poll_status ? ` · Last status: ${st.poll_status}` : "");
+    $("#failMeta").classList.toggle("hidden", !st.error);
+    const waitFirst = reason === "still_working";
+    $("#readNowBtn").classList.toggle("primary", !waitFirst);
+    $("#retryBtn").classList.toggle("primary", waitFirst);
+    const afterSend = !String(st.when || "").startsWith("before");
+    $("#pasteReplyDetails").classList.toggle("hidden", !afterSend);
+    if (failShownFor !== st.updated) {
+      failShownFor = st.updated;
+      $("#retryMinutes").dataset.for = st.updated;
+      $("#retryMinutes").value = Math.max(1, Math.round((st.timeout || 600) / 60));
+      $("#retryMinutes").dataset.orig = $("#retryMinutes").value;
+      $("#retryPersist").checked = false;
+      $("#pastedReply").value = "";
+      $("#pasteReplyDetails").open = afterSend && (reason === "cant_read" || reason === "capture_failed");
     }
-    $("#skipHelp").textContent = send ? "" :
+    $("#skipHelp").textContent =
       `Skip passes "[No reply from ${st.label} this turn. It was skipped.]" to the next AI instead of a reply` +
       (String(st.when || "").startsWith("before") ? ", and nothing is sent to " + st.label + "." : ".");
   }
@@ -1754,6 +1864,7 @@ function drawRun() {
     autoLogFor = `${current.run}:${state}:${st.updated}`;
     $("#logDetails").open = true;
   }
+  renderHeaderDrawer();
 }
 
 async function cmd(c, extra = {}) { try { await api("/api/command", {cmd: c, ...extra}); } catch (e) { tell(e.message); } poll(); }
@@ -1853,8 +1964,6 @@ $("#startAnywayBtn").onclick = async () => await ask("Start even though not ever
 const END_CONFIRM = "End the relay here?\n\nNothing more will be sent. Your transcript and saved code so far are kept, and your web chats are not deleted.";
 $("#endPausedBtn").onclick = async () => await ask(END_CONFIRM, "End run") && cmd("end");
 $$("[data-end]").forEach(b => b.onclick = async () => await ask(END_CONFIRM, "End run") && cmd("end"));
-$("#showTabBtn").onclick = () => cmd("show_tab");
-$("#showTabReadBtn").onclick = () => cmd("show_tab");
 function requestPeek() {
   if (!current.run) return;
   peekPending = true;
@@ -1882,11 +1991,7 @@ async function attachVirtualDisplay(mode = "auto") {
   } catch (e) { tell(e.message); }
 }
 $("#headerPeekBtn").onclick = requestPeek;
-$("#peekSendBtn").onclick = requestPeek;
-$("#peekFailBtn").onclick = requestPeek;
 $("#peekRefreshBtn").onclick = requestPeek;
-$("#attachSendBtn").onclick = () => attachVirtualDisplay();
-$("#attachFailBtn").onclick = () => attachVirtualDisplay();
 $("#peekAttachBtn").onclick = () => attachVirtualDisplay();
 $("#readNowBtn").onclick = () => cmd("read_now");
 $("#usePastedBtn").onclick = () => {
@@ -1894,8 +1999,6 @@ $("#usePastedBtn").onclick = () => {
   if (!txt.trim()) { tell("Paste the reply text from the Chrome tab first."); return; }
   cmd("paste_reply", {message: txt});
 };
-$("#resendBtn").onclick = async () => await ask("Only resend if you checked the tab and the message is NOT there. Resend?", "Resend") && cmd("resend");
-$("#wasSentBtn").onclick = () => cmd("was_sent");
 $("#retryBtn").onclick = () => {
   const m = Math.max(1, +$("#retryMinutes").value || 1), persist = $("#retryPersist").checked;
   const changed = String(m) !== $("#retryMinutes").dataset.orig;
