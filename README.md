@@ -6,10 +6,10 @@ A local, browser-driven relay for passing prompts and replies turn-by-turn betwe
 
 Site definitions live in `adapters/*.json` so each web UI is isolated and easy to update:
 
-- **ChatGPT** (`adapters/chatgpt.json`) — standard `chatgpt.com/c/...` chats (live-verified)
+- **ChatGPT** (`adapters/chatgpt.json`) — standard `chatgpt.com/c/...` and project `/g/.../c/...` chats (live-verified)
 - **ChatGPT Work** (`adapters/chatgpt-work.json`) — automatically detected when a ChatGPT tab uses the Work layout (live-verified)
 - **Grok** (`adapters/grok.json`) — `grok.com/c/...` and `grok.com/chat/...` (live-verified proven probe path)
-- **Claude** (`adapters/claude.json`) — `claude.ai/chat/...` *(initial adapter)*
+- **Claude** (`adapters/claude.json`) — `claude.ai/chat/...` (live-verified)
 - **Gemini** (`adapters/gemini.json`) — `gemini.google.com/app/...` and `gemini.google.com/gem/.../...` *(initial adapter)*
 - **Meta AI** (`adapters/meta.json`) — `meta.ai/c/...`, `meta.ai/chat/...`, `meta.ai/prompt/...` *(initial adapter)*
 
@@ -19,17 +19,19 @@ Site definitions live in `adapters/*.json` so each web UI is isolated and easy t
 
 **Requirements:** Linux, Python 3.10+, and Google Chrome installed at `/usr/bin/google-chrome` (override with `SWITCHBOARD_CHROME` or edit `browser.py`).
 
-1. Create and activate a virtual environment, then install `patchright`:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-   *(Only the `patchright` package is needed — do **not** run `patchright install chromium`, since the relay uses your system Google Chrome directly.)*
+Create and activate a virtual environment, then install `patchright`:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+*(Only the `patchright` package is needed — do **not** run `patchright install chromium`, since the relay uses your system Google Chrome directly.)*
 
 ## First-time sign-in & Dedicated Chrome
 
-The relay keeps a dedicated Chrome profile in `browser_profiles/chrome/` (or set `SWITCHBOARD_CHROME_PROFILE` to use another directory).
+The relay keeps a dedicated Chrome profile in `browser_profiles/chrome/` (or set `SWITCHBOARD_CHROME_PROFILE` to use another directory). Keeping it separate from Chrome's default `~/.config/google-chrome` avoids profile-lock conflicts with your normal browsing, prevents everyday extensions from mutating chat DOMs, and is required because Chrome 136+ blocks `--remote-debugging-port=9222` on the default profile directory.
 
 For first-time sign-in, launch that profile **without** `--remote-debugging-port=9222` (sign-in flows such as Google OAuth or anti-bot checks can reject logins when remote debugging is active):
 
@@ -39,15 +41,6 @@ google-chrome --user-data-dir="$PWD/browser_profiles/chrome" --profile-directory
 
 Sign into each AI web chat you plan to use, then **close that Chrome window** when finished so the profile directory is unlocked.
 
-Afterward, use the profile in either mode:
-
-- **Launch Chrome (default):** Leave that Chrome window closed; the relay opens and closes `browser_profiles/chrome` automatically for each run.
-- **Connect to my open Chrome (port 9222):** Click **Open browser** in the UI, or launch Chrome with `--remote-debugging-port=9222`:
-  ```bash
-  google-chrome --remote-debugging-port=9222 --user-data-dir="$PWD/browser_profiles/chrome" --profile-directory=Default
-  ```
-  so you can open chats, copy conversation links, and let **Connect to my open Chrome (port 9222)** attach directly to that window.
-
 ## Launching
 
 Start the local control server (bound to `127.0.0.1:8765`) and open the UI in Firefox (falling back to `xdg-open`):
@@ -56,11 +49,10 @@ Start the local control server (bound to `127.0.0.1:8765`) and open the UI in Fi
 ./relay-start.sh
 ```
 
-Skip opening a new browser tab if you already have the page open:
+Useful flags:
 
-```bash
-./relay-start.sh --no-browser
-```
+- `./relay-start.sh --no-browser` — start or restart the UI server without opening a new browser tab (safe to run while a relay run is already active).
+- `./relay-start.sh --clean` — stop any lingering `relay_test.py` processes and dedicated `browser_profiles/chrome` windows before starting.
 
 Or run the server directly without the launcher script:
 
@@ -76,8 +68,8 @@ To verify everything works before signing into live chats, open **Setup → 3 ·
 
 ### Browser modes
 
-- **Launch Chrome (default):** Launches the dedicated Chrome profile in `browser_profiles/chrome/` using Patchright.
-- **Connect to my open Chrome (port 9222):** Attaches to your already-running dedicated Chrome window on port `9222`, keeping Chrome open across runs and closing only the tabs opened for that run (leaving them open if a run fails so you can inspect them). If port `9222` isn't listening, it falls back to Launch Chrome automatically.
+- **Launch Chrome (default):** Leave `browser_profiles/chrome` closed; the relay opens and closes it automatically for each run.
+- **Connect to my open Chrome (port 9222):** Click **Open browser** in the UI header/Setup (or launch Chrome with `--remote-debugging-port=9222 --user-data-dir="$PWD/browser_profiles/chrome" --profile-directory=Default`) to browse chats, copy conversation links, and let runs attach directly to that window. Chrome stays open across runs, closing only the tabs opened for a finished run (or leaving them open if a run fails so you can inspect them). If port `9222` isn't listening, it falls back to Launch Chrome automatically.
 
 ### Run controls
 
@@ -88,7 +80,7 @@ To verify everything works before signing into live chats, open **Setup → 3 ·
 ## Where files are saved & good to know
 
 - **Local only & run outputs:** The server binds only to `127.0.0.1:8765`. Each run saves `transcript.md`, `events.jsonl`, `log.txt`, and extracted code blocks under `runs/<timestamp>/`.
-- **Profile lock:** Do not leave `browser_profiles/chrome` open *without* `--remote-debugging-port=9222` when starting a Launch-mode run (Chrome locks its profile directory; either launch with port `9222` for Connect mode or close it for Launch mode).
+- **Profile lock:** Any open `browser_profiles/chrome` window blocks starting a new **Launch Chrome** run — close it first (or click **Clean up & start** when prompted), or switch Browser mode to **Connect to my open Chrome (port 9222)** to keep Chrome open across runs.
 - **Clipboard capture:** Default Grok reply capture briefly uses the system clipboard when copying a finished reply (the UI displays a warning while capturing).
 - **Sign-in & human verification:** If a site asks you to sign in or complete a verification check, complete it directly in the Chrome window — the relay never attempts to bypass checks or challenges. If a site rejects login while running on port `9222`, close that Chrome window, sign in once without `--remote-debugging-port=9222`, close Chrome, and resume.
 
@@ -109,6 +101,9 @@ python3 check_adapters.py --cdp --port 9222
 ## Roadmap
 
 - **`@`-routing:** Allow an AI to address another participant explicitly via `@mention` (e.g. `@claude`, `@grok`) so the switchboard routes the next turn dynamically.
+- **Self-correcting adapters:**
+  - [Phase 1 (#1)](https://github.com/rpgentry74/AI-Switchboard/issues/1) — Sanitized DOM snapshot on failure, local heuristic selector repair, and mid-run hot-reload on retry.
+  - [Phase 2 (#2)](https://github.com/rpgentry74/AI-Switchboard/issues/2) — Multi-AI "Adapter Doctor" repair and live verification using separate signed-in AI chats.
 
 ## Credits
 
