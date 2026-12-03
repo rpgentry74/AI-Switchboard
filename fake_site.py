@@ -49,8 +49,6 @@ class FakeSite:
     [[fail-send]] [[fail-read]] [[slow]] (8 s reply) [[no-confirm]].
     A link containing 'not-ready' fails the readiness check once."""
 
-    uses_clipboard = False
-
     def use(self, link):
         pass
 

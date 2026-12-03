@@ -559,7 +559,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
   <section aria-label="Run status and controls">
     <div class="banner" id="banner" aria-live="polite"><b>No run yet.</b></div>
     <div class="statchips" id="chips"></div>
-    <div class="banner warn hidden" id="captureWarn" role="alert">Capturing a reply through the clipboard. Don't copy or paste anything right now.</div>
     <div class="row">
       <button class="btn" type="button" id="pauseBtn">Pause at next handoff</button>
       <button class="btn danger" type="button" id="stopBtn">Stop at next handoff</button>
@@ -1699,7 +1698,6 @@ function drawRun() {
       : `<b>${esc(STATE_TEXT[state] || state || "…")}</b> · ${esc(st.detail || "")}<div class="small">Run ${esc(current.run)}${roundInfo}</div>`)
     : "<b>No run yet.</b> Start one from Setup.";
   drawChips(st);
-  $("#captureWarn").classList.toggle("hidden", !(live && state === "running" && st.capturing));
 
   const running = live && ["starting", "running"].includes(state);
   if (typeof current.pause_requested === "boolean") pauseRequested = current.pause_requested;

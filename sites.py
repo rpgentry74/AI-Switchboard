@@ -234,7 +234,6 @@ def check_site_readiness(page, spec, primary_composer=None):
 class AdapterSite:
     """Site adapter driven by SITE_SPECS selectors and DOM-to-Markdown capture."""
 
-    uses_clipboard = False
     BLIND_FAIL_FAST_S = 20.0
     ATTENTION_FAIL_FAST_S = 5.0
 
@@ -772,10 +771,6 @@ class SiteRouter:
         self._last_adapter = primary
         self._hydration_timeout = 5.0
         self.link = ""
-
-    @property
-    def uses_clipboard(self):
-        return getattr(self._last_adapter, "uses_clipboard", True)
 
     def use(self, link):
         self.link = link

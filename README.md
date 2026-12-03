@@ -81,7 +81,6 @@ To verify everything works before signing into live chats, open **Setup → 3 ·
 
 - **Local only & run outputs:** The server binds only to `127.0.0.1:8765`. Each run saves `transcript.md`, `events.jsonl`, `log.txt`, and extracted code blocks under `runs/<timestamp>/`.
 - **Profile lock:** Any open `browser_profiles/chrome` window blocks starting a new **Launch Chrome** run — close it first (or click **Clean up & start** when prompted), or switch Browser mode to **Connect to my open Chrome (port 9222)** to keep Chrome open across runs.
-- **Clipboard capture:** Default Grok reply capture briefly uses the system clipboard when copying a finished reply (the UI displays a warning while capturing).
 - **Sign-in & human verification:** If a site asks you to sign in or complete a verification check, complete it directly in the Chrome window — the relay never attempts to bypass checks or challenges. If a site rejects login while running on port `9222`, close that Chrome window, sign in once without `--remote-debugging-port=9222`, close Chrome, and resume.
 
 ## Adapter validation & live DOM check

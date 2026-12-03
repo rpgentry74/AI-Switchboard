@@ -1267,7 +1267,7 @@ def _turn(r, s, site, link, context, page, message, rnd, index, kind):
                 instant_read = False
                 if hasattr(site, "reload_spec"):
                     site.reload_spec()
-                r.set_status("running", **base, phase="reading", capturing=False,
+                r.set_status("running", **base, phase="reading",
                              detail=f"Checking {who} now (instant capture)")
                 if hasattr(site, "read_now"):
                     reply = site.read_now(context, page, previous, timeout=8.0)
@@ -1390,7 +1390,7 @@ def wait_loop(r, s, site, page, previous, cap, base, who):
 
     def status():
         r.set_status("running", **base, phase="reading",
-                     capturing=False, timeout=cap, wait_started=started_iso,
+                     timeout=cap, wait_started=started_iso,
                      can_show_tab=True, detail=f"Waiting for {who}'s reply")
 
     status()

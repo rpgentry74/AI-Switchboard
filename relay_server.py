@@ -329,7 +329,7 @@ def process_alive():
     proc = active["proc"]
     if proc is not None:
         return proc.poll() is None
-    # Server restarted: verify the recorded pid is really a live relay_test.py.
+    # Server restarted: verify the recorded pid is really a live relay_engine.py.
     if active["dir"]:
         return bool(status.get("pid")) and is_relay_pid(status["pid"])
     return False
@@ -351,7 +351,7 @@ def find_running_run():
 
 
 def find_finished_browser_runs():
-    """Find terminal runs whose dedicated Chrome window is still open under a live relay_test.py."""
+    """Find terminal runs whose dedicated Chrome window is still open under a live relay_engine.py."""
     found = []
     if not engine.RUNS_DIR.exists():
         return found
@@ -428,7 +428,7 @@ def close_finished_proc(proc, timeout=8):
 
 
 def close_orphaned_finished_browsers():
-    """Close finished relay_test.py processes waiting to close Chrome after a server restart."""
+    """Close finished relay_engine.py processes waiting to close Chrome after a server restart."""
     runs = find_finished_browser_runs()
     if not runs:
         return 0
