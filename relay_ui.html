@@ -181,7 +181,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-btn); width
 .opts label { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; cursor: pointer; }
 
 button.btn, summary.btn, a.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 7px 13px; border-radius: 7px; border: 1px solid var(--line-control);
   background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; font-size: 13.5px;
   list-style: none; user-select: none;
@@ -192,6 +192,9 @@ button.primary { background: var(--accent-btn); color: var(--accent-btn-text); b
 button.primary:hover:not(:disabled) { opacity: .92; color: var(--accent-btn-text); border-color: var(--accent-btn); }
 button.danger { color: var(--warn); border-color: var(--warn); }
 button.danger:hover:not(:disabled) { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+button.btn.live { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+button.btn.live:hover:not(:disabled) { filter: brightness(0.95); color: var(--ok); border-color: var(--ok); }
+button.btn .dot { margin-left: 0; }
 button.small, summary.small, a.small { padding: 4px 10px; font-size: 12.5px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
@@ -371,7 +374,7 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
         <button class="btn small primary" type="button" id="startBtn">Start relay</button>
       </div>
       <div class="hgroup" role="group" aria-label="Browser controls">
-        <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span id="openBrowserLabel">Open browser</span><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span class="sr-only" id="browserRunSr"></span></button>
+        <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span id="openBrowserLabel">Open browser</span><span class="sr-only" id="browserRunSr"></span></button>
         <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
       </div>
       <span class="hsep" aria-hidden="true"></span>
@@ -686,7 +689,7 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
         <div><div class="name">Virtual display</div><div class="help">Keep Chrome off your desktop completely.</div></div>
         <div>
           <div class="opts"><label><input type="checkbox" id="b_vdisp"> Run Chrome on a virtual display (Xvfb)</label></div>
-          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; use <b>Peek</b> or <b>Open live window</b> in the top bar if a site needs you.</div>
+          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; click the green <b>Virtual display</b> button (or <b>Peek</b>) in the top bar if a site needs you.</div>
         </div>
       </div>
 
@@ -1179,7 +1182,6 @@ function refreshModeBadges() {
   const modeBits = [];
   if (test) modeBits.push("TEST MODE (fake AI)");
   if (b.browser === "connect") modeBits.push("Connect :9222");
-  else if (b.virtual_display) modeBits.push("Virtual display");
   const mb = $("#modeBadge");
   mb.textContent = modeBits.join(" · ");
   mb.classList.toggle("hidden", !modeBits.length);
@@ -1193,13 +1195,13 @@ function refreshCapabilities() {
     $("#b_vdisp").checked = false;
     $("#vdispHelp").textContent = "Xvfb is not installed on this machine (sudo apt install xvfb).";
   } else if (CAPS.x11vnc && CAPS.vncviewer) {
-    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size; use Open live window or Peek in the top bar.";
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size; click the green Virtual display button or Peek in the top bar when active.";
   } else if (CAPS.x11vnc && CAPS.novnc) {
-    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + noVNC (embedded in Firefox). Runs Chrome off-screen at your monitor size; Open live window opens right inside Firefox (install tigervnc-viewer to prefer a native window).";
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + noVNC (embedded in Firefox). Runs Chrome off-screen at your monitor size; clicking the green Virtual display button opens the view inside Firefox (install tigervnc-viewer to prefer a native window).";
   } else if (CAPS.x11vnc) {
     $("#vdispHelp").textContent = "Detected Xvfb + x11vnc. Install TigerVNC (sudo apt install tigervnc-viewer) or embedded Firefox view (sudo apt install novnc websockify); Peek works now.";
   } else if (CAPS.xpra) {
-    $("#vdispHelp").textContent = "Detected Xvfb + xpra. Runs Chrome invisibly on a virtual display; use Peek or Open live window in the top bar if a site needs you.";
+    $("#vdispHelp").textContent = "Detected Xvfb + xpra. Runs Chrome invisibly on a virtual display; click the green Virtual display button or Peek in the top bar if a site needs you.";
   } else {
     $("#vdispHelp").textContent = "Detected Xvfb only. Install TigerVNC (sudo apt install tigervnc-viewer) or use Peek in the top bar for screenshots.";
   }
@@ -1716,28 +1718,34 @@ function drawRun() {
   if (canAttach) {
     hdrBtn.dataset.action = "attach";
     hdrBtn.disabled = false;
-    hdrLbl.textContent = "Open live window";
+    hdrLbl.textContent = "Virtual display";
+    hdrBtn.classList.add("live");
     hdrBtn.title = (canVncAttach && !CAPS.vncviewer && CAPS.novnc)
-      ? "Open an interactive view of the hidden Chrome right inside Firefox (closing it leaves Chrome running)"
-      : "Open the hidden Chrome window interactively (closing the viewer leaves Chrome running)";
+      ? "Virtual display is active — click to open live window inside Firefox (closing it leaves Chrome running)"
+      : "Virtual display is active — click to open live window (closing the viewer leaves Chrome running)";
     hdrPeek.classList.toggle("hidden", !canPeek);
   } else if (isXvfbOnly) {
     hdrBtn.dataset.action = "peek";
     hdrBtn.disabled = !canPeek;
-    hdrLbl.textContent = "Peek browser";
-    hdrBtn.title = "Take a screenshot of the hidden Chrome tab (install xpra for a live interactive window)";
+    hdrLbl.textContent = "Virtual display · Peek";
+    hdrBtn.classList.add("live");
+    hdrBtn.title = "Virtual display is active — click to take a Peek screenshot (install tigervnc-viewer for a live window)";
     hdrPeek.classList.add("hidden");
   } else if (isLaunchActive) {
     hdrBtn.dataset.action = "show_tab";
     hdrBtn.disabled = !canShowTab;
     hdrLbl.textContent = "Show tab";
+    hdrBtn.classList.add("live");
     hdrBtn.title = "Bring the active conversation tab to the front";
     hdrPeek.classList.toggle("hidden", !canPeek);
   } else {
     hdrBtn.dataset.action = "open";
     hdrBtn.disabled = false;
     hdrLbl.textContent = "Open browser";
-    hdrBtn.title = "Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links";
+    hdrBtn.classList.toggle("live", chromeOpen);
+    hdrBtn.title = chromeOpen
+      ? "Dedicated Switchboard Chrome is running — click to open or focus it"
+      : "Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links";
     hdrPeek.classList.add("hidden");
   }
 
@@ -1775,8 +1783,11 @@ function drawRun() {
   const waitingClose = current.can_close && st.browser_open && TERMINAL.includes(state);
   $("#closeBtn").disabled = !waitingClose;
   const hasInstances = (inst.relays || 0) > 0 || chromeOpen || live || waitingClose;
-  $$("[data-browser-dot]").forEach(d => d.classList.toggle("hidden", !chromeOpen));
-  $("#browserRunSr").textContent = chromeOpen ? " (dedicated Chrome running)" : "";
+  const browserLive = canAttach || isXvfbOnly || isLaunchActive || chromeOpen;
+  $$("[data-browser-dot]").forEach(d => d.classList.toggle("hidden", !browserLive));
+  $("#browserRunSr").textContent = (canAttach || isXvfbOnly)
+    ? " (virtual display active)"
+    : (browserLive ? " (dedicated Chrome running)" : "");
   $("#cleanupBtn").disabled = !hasInstances;
   $("#headerCleanupBtn").disabled = !hasInstances;
   $("#runNote").textContent = stopRequested && running
