@@ -57,17 +57,17 @@ done
 
 if [ "$CLEAN" -eq 1 ]; then
   echo "Cleaning up lingering relay and dedicated Chrome instances..."
-  pkill -TERM -f "relay_engine\.py|relay_test\.py" 2>/dev/null || true
+  pkill -TERM -f "relay_engine\.py|relay_test\.py|browser_worker\.py" 2>/dev/null || true
   pkill -TERM -f "browser_profiles/chrome" 2>/dev/null || true
   for _ in {1..10}; do
-    if ! pgrep -f "relay_engine\.py|relay_test\.py|browser_profiles/chrome" >/dev/null 2>&1; then
+    if ! pgrep -f "relay_engine\.py|relay_test\.py|browser_worker\.py|browser_profiles/chrome" >/dev/null 2>&1; then
       break
     fi
     sleep 0.5
   done
-  pkill -KILL -f "relay_engine\.py|relay_test\.py" 2>/dev/null || true
+  pkill -KILL -f "relay_engine\.py|relay_test\.py|browser_worker\.py" 2>/dev/null || true
   pkill -KILL -f "browser_profiles/chrome" 2>/dev/null || true
-elif pgrep -f "relay_engine\.py|relay_test\.py" >/dev/null 2>&1; then
+elif pgrep -f "relay_engine\.py|relay_test\.py|browser_worker\.py" >/dev/null 2>&1; then
   echo "Note: another relay run is still active (use --clean or 'Clean up instances' in the UI to stop it)."
 fi
 

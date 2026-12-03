@@ -759,6 +759,18 @@ class AdapterSite:
     def readiness(self, page):
         return check_site_readiness(page, self.spec)
 
+    def is_ready_for_reuse(self, page, link):
+        """Return True if an already-open tab is still on this site's host, unchallenged, with an input box."""
+        if hasattr(page, "is_closed") and page.is_closed():
+            return False
+        host = (urlparse(getattr(page, "url", "") or "").hostname or "").lower()
+        if host not in self.spec["hosts"]:
+            return False
+        if detect_challenge(page, self.spec["key"]):
+            return False
+        composer, _ = find_visible_locator(page, self.spec["input_selectors"], timeout=2.0)
+        return composer is not None
+
 
 class SiteRouter:
     """Routes a base site key (e.g. 'chatgpt') between its primary adapter
@@ -900,6 +912,12 @@ class SiteRouter:
 
     def readiness(self, page):
         return self._select(page).readiness(page)
+
+    def is_ready_for_reuse(self, page, link):
+        sel = self._select(page)
+        if hasattr(sel, "is_ready_for_reuse"):
+            return sel.is_ready_for_reuse(page, link)
+        return False
 
     def last_poll_status(self, page):
         sel = self._select(page)

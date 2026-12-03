@@ -1550,18 +1550,22 @@ function drawChips(st) {
 
 function getBrowserFlags() {
   const st = current.status || {}, state = st.state, live = current.alive;
+  const w = current.worker || {};
   const inst = current.instances || {};
-  const chromeOpen = (inst.chrome || 0) > 0;
+  const chromeOpen = (inst.chrome || 0) > 0 || Boolean(w.alive);
   const connectChrome = Boolean(inst.connect_chrome);
   const activeRun = live && !TERMINAL.includes(state);
-  const canVncAttach = Boolean(st.virtual_display) && st.virtual_backend === "xvfb" && Boolean(CAPS.x11vnc) && (Boolean(CAPS.novnc) || Boolean(CAPS.vncviewer));
-  const canXpraAttach = Boolean(st.virtual_display) && st.virtual_backend === "xpra" && Boolean(CAPS.xpra);
-  const canAttach = (live || Boolean(st.browser_open)) && (canVncAttach || canXpraAttach);
-  const isXvfbOnly = activeRun && Boolean(st.virtual_display) && !canAttach;
-  const isLaunchActive = activeRun && !connectChrome && !st.virtual_display;
+  const vDisp = st.virtual_display || (w.alive ? w.virtual_display : null);
+  const vBackend = st.virtual_backend || (w.alive ? w.virtual_backend : null);
+  const vAlive = Boolean(vDisp) && (live || Boolean(st.browser_open) || Boolean(w.alive));
+  const canVncAttach = vAlive && vBackend === "xvfb" && Boolean(CAPS.x11vnc) && (Boolean(CAPS.novnc) || Boolean(CAPS.vncviewer));
+  const canXpraAttach = vAlive && vBackend === "xpra" && Boolean(CAPS.xpra);
+  const canAttach = vAlive && (canVncAttach || canXpraAttach);
+  const isXvfbOnly = vAlive && !canAttach;
+  const isLaunchActive = activeRun && !connectChrome && !vDisp;
   const canPeek = activeRun && (state !== "running" || Boolean(st.can_show_tab));
   const canShowTab = activeRun && (state === "send_failed" || state === "read_failed" || state === "not_ready" || state === "paused" || Boolean(st.can_show_tab));
-  return {st, state, live, inst, chromeOpen, connectChrome, activeRun, canVncAttach, canXpraAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab};
+  return {st, state, live, w, inst, chromeOpen, connectChrome, activeRun, vDisp, canVncAttach, canXpraAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab};
 }
 
 function readFailTitle(st) {
@@ -1673,7 +1677,7 @@ function renderHeaderDrawer() {
 
 function drawRun() {
   const bf = getBrowserFlags();
-  const {st, state, live, inst, chromeOpen, activeRun, canVncAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab} = bf;
+  const {st, state, live, w, inst, chromeOpen, activeRun, vDisp, canVncAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab} = bf;
   const pill = $("#pill");
   let pillText = "Idle";
   if (current.run) {
@@ -1778,7 +1782,8 @@ function drawRun() {
   if (nr) $("#readyList").innerHTML = (st.readiness || []).map(x =>
     `<div class="chip ${x.state === "ready" ? "" : "need"}" style="margin-bottom:6px"><b>${esc(x.label)}: ${esc(x.state.replace("_", " "))}</b><span>${esc(x.detail)}</span></div>`).join("");
 
-  const waitingClose = current.can_close && st.browser_open && TERMINAL.includes(state);
+  const workerIdleOpen = Boolean(w.alive && !w.busy);
+  const waitingClose = Boolean(current.can_close) && !activeRun && (workerIdleOpen || (Boolean(st.browser_open) && TERMINAL.includes(state)));
   $("#closeBtn").disabled = !waitingClose;
   const hasInstances = (inst.relays || 0) > 0 || chromeOpen || live || waitingClose;
   const browserLive = canAttach || isXvfbOnly || isLaunchActive || chromeOpen;
@@ -1792,11 +1797,13 @@ function drawRun() {
     ? "Will stop cleanly after the current turn finishes."
     : (pauseRequested && running
       ? "Will pause before the next handoff."
-      : (waitingClose
-        ? "Chrome is still open from this run. Close it here, or start a new run."
-        : (!live && chromeOpen
-          ? `Dedicated Chrome is open (${inst.chrome} process${inst.chrome === 1 ? "" : "es"}).`
-          : "")));
+      : (workerIdleOpen
+        ? `Persistent Chrome is open${vDisp ? ` (virtual display ${vDisp})` : ""}. It will be reused on your next run, or close it here.`
+        : (waitingClose
+          ? "Chrome is still open from this run. Close it here, or start a new run."
+          : (!live && chromeOpen
+            ? `Dedicated Chrome is open (${inst.chrome} process${inst.chrome === 1 ? "" : "es"}).`
+            : ""))));
 
   const paused = live && state === "paused";
   $("#pausedPanel").classList.toggle("hidden", !paused);
@@ -1862,7 +1869,7 @@ $$("[data-open-browser]").forEach(b => b.onclick = async () => {
   const btns = $$("[data-open-browser]");
   btns.forEach(x => x.disabled = true);
   try {
-    const r = await api("/api/open-browser", {});
+    const r = await api("/api/open-browser", {browser: gatherBrowser()});
     if (r.attached_virtual && r.mode === "novnc" && r.url) {
       openEmbeddedLiveView(r);
       poll();
@@ -1870,11 +1877,15 @@ $$("[data-open-browser]").forEach(b => b.onclick = async () => {
     }
     const msg = r.attached_virtual
       ? `Opened live window for virtual display ${r.display}. Close the window anytime — Chrome keeps running.`
-      : (!r.already_running
-        ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
-        : (r.connect_chrome
-          ? "Dedicated Chrome (port 9222) is already open — opened a new window."
-          : "Dedicated Chrome is already open (without port 9222) — opened a new window."));
+      : (r.persistent
+        ? (r.already_running
+          ? "Persistent Switchboard Chrome is already running and ready."
+          : "Started persistent Switchboard Chrome. Copy links or start a run when ready.")
+        : (!r.already_running
+          ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
+          : (r.connect_chrome
+            ? "Dedicated Chrome (port 9222) is already open — opened a new window."
+            : "Dedicated Chrome is already open (without port 9222) — opened a new window.")));
     toast(msg, null);
     poll();
   } catch (e) { tell(e.message); }

@@ -50,6 +50,14 @@ NOVNC_WEB = Path("/usr/share/novnc")
 lock = threading.Lock()
 active = {"proc": None, "dir": None}
 viewer = {"display": None, "vnc_proc": None, "ws_proc": None, "vnc_port": None, "ws_port": None}
+worker = {
+    "proc": None,
+    "busy": False,
+    "use_virtual": None,
+    "virtual_display": None,
+    "virtual_backend": None,
+    "size": None,
+}
 
 
 def detect_capabilities():
@@ -223,7 +231,7 @@ def _proc_cmdline(pid):
         return None
 
 
-def is_relay_pid(pid):
+def is_relay_pid(pid, include_worker=True):
     if not pid or not pid_alive(pid):
         return False
     if _proc_state(pid) == "Z":
@@ -231,7 +239,9 @@ def is_relay_pid(pid):
     cmd = _proc_cmdline(pid)
     if cmd is not None:
         joined = " ".join(cmd)
-        return "relay_engine.py" in joined or "relay_test.py" in joined
+        if "relay_engine.py" in joined or "relay_test.py" in joined:
+            return True
+        return include_worker and "browser_worker.py" in joined
     return True
 
 
@@ -251,11 +261,14 @@ def _iter_proc_cmdlines():
             yield p, cmd
 
 
-def list_relay_pids():
+def list_relay_pids(include_managed_worker=True):
     pids = []
+    managed_pid = worker["proc"].pid if (not include_managed_worker and worker_alive()) else None
     for p, cmd in _iter_proc_cmdlines():
+        if managed_pid is not None and p == managed_pid:
+            continue
         joined = " ".join(cmd)
-        if "relay_engine.py" in joined or "relay_test.py" in joined:
+        if "relay_engine.py" in joined or "relay_test.py" in joined or "browser_worker.py" in joined:
             pids.append(p)
     return sorted(pids)
 
@@ -272,7 +285,8 @@ def list_profile_chrome_pids(include_connect=True):
         joined = " ".join(cmd)
         if needle not in joined:
             continue
-        if "relay_server.py" in joined or "relay_engine.py" in joined or "relay_test.py" in joined or _is_shell_cmd(cmd):
+        if ("relay_server.py" in joined or "relay_engine.py" in joined
+                or "relay_test.py" in joined or "browser_worker.py" in joined or _is_shell_cmd(cmd)):
             continue
         if not include_connect and "--remote-debugging-port=9222" in joined:
             continue
@@ -318,6 +332,148 @@ def terminate_pids(pids, timeout=6.0):
     return len(pids)
 
 
+def worker_alive():
+    proc = worker["proc"]
+    return proc is not None and proc.poll() is None
+
+
+def _clear_worker_locked():
+    worker.update({
+        "proc": None,
+        "busy": False,
+        "use_virtual": None,
+        "virtual_display": None,
+        "virtual_backend": None,
+        "size": None,
+    })
+
+
+def _clear_worker_and_runs_locked():
+    _clear_worker_locked()
+    stop_viewer()
+    reconcile_stale_runs()
+
+
+def _stop_worker_locked(force=False):
+    stop_viewer()
+    proc = worker["proc"]
+    if proc is not None and proc.poll() is None:
+        if not force:
+            try:
+                if proc.stdin and not proc.stdin.closed:
+                    proc.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+                    proc.stdin.flush()
+                    proc.stdin.close()
+                    proc.wait(timeout=6)
+            except Exception as err:
+                log.debug("Graceful worker shutdown failed: %s", err)
+        if proc.poll() is None:
+            terminate_pids([proc.pid], timeout=4.0)
+    _clear_worker_and_runs_locked()
+
+
+def stop_worker(force=False):
+    with lock:
+        _stop_worker_locked(force=force)
+
+
+def _worker_reader(proc, ready_ev, startup):
+    """Consume JSON lines emitted by browser_worker.py without holding `lock` on wait."""
+    try:
+        for raw in iter(proc.stdout.readline, ""):
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                log.debug("Non-JSON line from worker: %s", line)
+                continue
+            kind = ev.get("event")
+            if kind == "ready":
+                startup["info"] = ev
+                ready_ev.set()
+            elif kind == "error":
+                if not ready_ev.is_set():
+                    startup["error"] = ev.get("error") or "Worker startup failed."
+                    ready_ev.set()
+                else:
+                    with lock:
+                        if worker["proc"] is proc:
+                            worker["busy"] = False
+            elif kind == "run_done":
+                with lock:
+                    if worker["proc"] is proc:
+                        worker["busy"] = False
+            elif kind in {"browser_closed", "closed"}:
+                break
+    except Exception as err:
+        log.debug("Worker reader exited: %s", err)
+    finally:
+        if not ready_ev.is_set():
+            startup.setdefault("error", "Persistent browser worker exited before becoming ready.")
+            ready_ev.set()
+        with lock:
+            if worker["proc"] is proc:
+                _clear_worker_and_runs_locked()
+
+
+def _ensure_worker_locked(use_virtual):
+    """Ensure the persistent Patchright worker is running with matching display mode."""
+    if worker_alive():
+        if worker["busy"]:
+            return 409, {"error": "A relay run is currently active.", "can_cleanup": True}
+        if worker["use_virtual"] == bool(use_virtual):
+            return 200, None
+        _stop_worker_locked()
+
+    if list_profile_chrome_pids(include_connect=True):
+        return 409, {
+            "error": "A dedicated Chrome window is already open on browser_profiles/chrome. "
+                     "Close it (or click 'Clean up instances') before starting.",
+            "can_cleanup": True,
+        }
+
+    engine.RUNS_DIR.mkdir(exist_ok=True)
+    cmd = [
+        sys.executable, "-u", str(BASE_DIR / "browser_worker.py"),
+        "--virtual" if use_virtual else "--no-virtual",
+        "--log-dir", str(engine.RUNS_DIR),
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=BASE_DIR,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        start_new_session=True,
+    )
+    ready_ev = threading.Event()
+    startup = {}
+    reader = threading.Thread(target=_worker_reader, args=(proc, ready_ev, startup), daemon=True)
+    reader.start()
+
+    if not ready_ev.wait(timeout=25.0):
+        terminate_pids([proc.pid], timeout=4.0)
+        return 500, {"error": "Timed out starting the persistent browser worker."}
+
+    if startup.get("error") or "info" not in startup:
+        terminate_pids([proc.pid], timeout=4.0)
+        return 500, {"error": startup.get("error", "Persistent browser worker failed to start.")}
+
+    info = startup["info"]
+    worker.update({
+        "proc": proc,
+        "busy": False,
+        "use_virtual": bool(use_virtual),
+        "virtual_display": info.get("virtual_display"),
+        "virtual_backend": info.get("virtual_backend"),
+        "size": info.get("size"),
+    })
+    return 200, None
+
+
 def active_status():
     return read_json(active["dir"] / "status.json", {}) if active["dir"] else {}
 
@@ -326,6 +482,8 @@ def process_alive():
     status = active_status()
     if status.get("state") in engine.TERMINAL | {"closed"}:
         return False
+    if worker_alive() and worker["busy"]:
+        return True
     proc = active["proc"]
     if proc is not None:
         return proc.poll() is None
@@ -362,7 +520,7 @@ def find_finished_browser_runs():
         if status.get("state") not in engine.TERMINAL or not status.get("browser_open"):
             continue
         pid = status.get("pid")
-        if pid and is_relay_pid(pid):
+        if pid and is_relay_pid(pid, include_worker=False):
             found.append((d, status))
     return found
 
@@ -372,10 +530,11 @@ def reconcile_stale_runs():
     if not engine.RUNS_DIR.exists():
         return
     live_proc = active["proc"] if (active["proc"] is not None and active["proc"].poll() is None) else None
+    busy_dir = active["dir"] if (live_proc is not None or (worker_alive() and worker["busy"])) else None
     for d in engine.RUNS_DIR.iterdir():
         if not d.is_dir():
             continue
-        if live_proc is not None and d == active["dir"]:
+        if busy_dir is not None and d == busy_dir:
             continue
         status = read_json(d / "status.json")
         if not isinstance(status, dict) or not status:
@@ -531,6 +690,53 @@ def start(body):
         close_orphaned_finished_browsers()
         stop_viewer()
 
+        if not settings["test_mode"] and settings["browser"]["browser"] == "launch":
+            if list_relay_pids(include_managed_worker=False):
+                return 409, {
+                    "error": "Another relay instance is still running in the background. "
+                             "Clean up background instances before starting.",
+                    "can_cleanup": True,
+                }
+            want_virtual = bool(settings["browser"].get("virtual_display"))
+            use_virtual = want_virtual and bool(shutil.which("Xvfb"))
+            code, err = _ensure_worker_locked(use_virtual)
+            if code != 200:
+                return code, err
+
+            run_dir = engine.new_run_dir(settings.get("name", ""))
+            prepare_files(settings, files, run_dir)
+            (run_dir / "settings.json").write_text(
+                json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+            LAST_FILE.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+
+            log_path = run_dir / "log.txt"
+            if want_virtual and not use_virtual:
+                log_path.write_text(
+                    "Virtual display requested, but Xvfb is not installed; falling back to normal Chrome.\n",
+                    encoding="utf-8",
+                )
+            else:
+                log_path.write_text("", encoding="utf-8")
+
+            worker["busy"] = True
+            active["proc"], active["dir"] = None, run_dir
+            try:
+                worker["proc"].stdin.write(json.dumps({"cmd": "run", "run_dir": str(run_dir)}) + "\n")
+                worker["proc"].stdin.flush()
+            except Exception as exc:
+                worker["busy"] = False
+                return 500, {"error": f"Failed to start run in persistent worker: {exc}"}
+            return 200, {"run": run_dir.name}
+
+        if worker_alive():
+            if worker["busy"]:
+                return 409, {
+                    "error": "Another relay instance is still open (running, paused, or waiting). "
+                             "End it on the Run tab or clean up background instances first.",
+                    "can_cleanup": True,
+                }
+            _stop_worker_locked()
+
         if list_relay_pids():
             return 409, {
                 "error": "Another relay instance is still running in the background. "
@@ -660,6 +866,11 @@ def set_rounds(body):
 def close_browser():
     with lock:
         stop_viewer()
+        if worker_alive():
+            if worker["busy"]:
+                return 409, {"error": "Cannot close the browser while a relay run is active."}
+            _stop_worker_locked()
+            return 200, {"ok": True}
     proc = active["proc"]
     if proc is not None and proc.poll() is None:
         try:
@@ -677,8 +888,18 @@ def close_browser():
     return 400, {"error": "The relay isn't waiting to close."}
 
 
-def open_browser():
-    """Launch the dedicated Switchboard Chrome profile on port 9222."""
+def _requested_browser_settings(body):
+    req = (body or {}).get("browser") if isinstance(body, dict) else None
+    if isinstance(req, dict):
+        return engine.normalize({"browser": req})["browser"]
+    last = read_json(LAST_FILE, {}) or {}
+    if isinstance(last, dict) and isinstance(last.get("settings"), dict):
+        return engine.normalize(last["settings"])["browser"]
+    return engine.effective_browser_defaults()
+
+
+def open_browser(body=None):
+    """Open the live virtual display or launch/focus the persistent Switchboard Chrome."""
     with lock:
         reconcile_stale_runs()
         d = active["dir"]
@@ -696,6 +917,31 @@ def open_browser():
                 "error": "This run is using a virtual display without a live viewer installed. "
                          "Use Peek in the top bar, or run: sudo apt install tigervnc-viewer"
             }
+
+        b = _requested_browser_settings(body)
+        if b["browser"] == "launch":
+            want_virtual = bool(b.get("virtual_display"))
+            use_virtual = want_virtual and bool(shutil.which("Xvfb"))
+            was_running = worker_alive()
+            code, err = _ensure_worker_locked(use_virtual)
+            if code != 200:
+                return code, err
+            if worker["virtual_display"]:
+                caps = detect_capabilities()
+                backend = worker["virtual_backend"]
+                if ((backend == "xpra" and caps["xpra"])
+                        or (backend == "xvfb" and caps["x11vnc"] and (caps["novnc"] or caps["vncviewer"]))):
+                    vcode, vres = _attach_display_locked()
+                    if vcode == 200:
+                        return 200, {**vres, "attached_virtual": True, "persistent": True}
+                    return vcode, vres
+            return 200, {
+                "ok": True,
+                "persistent": True,
+                "already_running": was_running,
+                "virtual_display": worker["virtual_display"],
+            }
+
         chrome = shutil.which(CHROME_BIN) or (CHROME_BIN if os.path.isfile(CHROME_BIN) else None)
         if not chrome:
             return 500, {
@@ -742,9 +988,13 @@ def _attach_display_locked(body=None):
     """Attach an interactive live viewer (noVNC / vncviewer / xpra) to the virtual display."""
     d = active["dir"]
     st = read_json(d / "status.json", {}) if d else {}
-    disp = st.get("virtual_display")
-    backend = st.get("virtual_backend")
-    if not disp or not (process_alive() or st.get("browser_open")):
+    if worker_alive() and worker.get("virtual_display"):
+        disp = worker["virtual_display"]
+        backend = worker["virtual_backend"]
+    elif st.get("virtual_display") and (process_alive() or st.get("browser_open")):
+        disp = st.get("virtual_display")
+        backend = st.get("virtual_backend")
+    else:
         return 400, {"error": "No active run is using a virtual display."}
     if backend == "xpra":
         xpra = shutil.which("xpra")
@@ -859,6 +1109,9 @@ def cleanup(body=None):
     with lock:
         stop_viewer()
         closed_relays = 0
+        if worker_alive():
+            _stop_worker_locked(force=True)
+            closed_relays += 1
         proc = active["proc"]
         if proc is not None and proc.poll() is None:
             try:
@@ -903,7 +1156,7 @@ def state():
     if d is not None:
         raw_st = read_json(d / "status.json", {})
         if raw_st and (raw_st.get("state") not in engine.TERMINAL | {"closed"} or raw_st.get("browser_open")):
-            if not (active["proc"] is not None and active["proc"].poll() is None):
+            if not (active["proc"] is not None and active["proc"].poll() is None) and not (worker_alive() and worker["busy"]):
                 pid = raw_st.get("pid")
                 if not pid or not is_relay_pid(pid):
                     reconcile_stale_runs()
@@ -911,11 +1164,19 @@ def state():
     live_rounds = read_live_rounds(d) if d else None
     if live_rounds is not None:
         status["rounds_total"] = live_rounds
-    can_close = bool((active["proc"] and active["proc"].poll() is None) or find_finished_browser_runs())
+    w_alive = worker_alive()
+    w_busy = bool(w_alive and worker["busy"])
+    can_close = bool((w_alive and not w_busy) or (active["proc"] and active["proc"].poll() is None) or find_finished_browser_runs())
     return 200, {
         "run": d.name if d else None,
         "alive": process_alive(),
         "can_close": can_close,
+        "worker": {
+            "alive": w_alive,
+            "busy": w_busy,
+            "virtual_display": worker["virtual_display"] if w_alive else None,
+            "virtual_backend": worker["virtual_backend"] if w_alive else None,
+        },
         "instances": {
             "relays": len(list_relay_pids()),
             "chrome": len(list_profile_chrome_pids(include_connect=True)),
@@ -1140,7 +1401,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/command": lambda: command(body),
             "/api/rounds": lambda: set_rounds(body),
             "/api/close": lambda: close_browser(),
-            "/api/open-browser": lambda: open_browser(),
+            "/api/open-browser": lambda: open_browser(body),
             "/api/attach-display": lambda: attach_display(body),
             "/api/detach-display": lambda: detach_display(),
             "/api/cleanup": lambda: cleanup(body),
@@ -1168,15 +1429,19 @@ def main():
         active["dir"] = running
         print(f"Found a run still going: {running.name}", flush=True)
 
+    atexit.register(stop_worker)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     pid = str(os.getpid())
     PID_FILE.write_text(pid, encoding="utf-8")
     print(f"AI Switchboard: http://127.0.0.1:{args.port}   (Ctrl+C to quit)", flush=True)
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nServer stopped. Any run in progress keeps going.")
+    except (KeyboardInterrupt, SystemExit):
+        print("\nServer stopped.")
     finally:
+        stop_worker()
         try:
             if PID_FILE.exists() and PID_FILE.read_text(encoding="utf-8").strip() == pid:
                 PID_FILE.unlink()

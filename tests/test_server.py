@@ -1,10 +1,12 @@
 """Tests for relay_server endpoints/capabilities, browser window sizing, and relay_ui.html checks."""
 
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from contextlib import contextmanager
@@ -27,20 +29,70 @@ import relay_server
 import sites
 
 
+class _FakeWorkerStdout:
+    """Blocks after emitting the ready JSON line until released on shutdown/tearDown."""
+
+    def __init__(self, first_line, release_ev):
+        self._lines = [first_line]
+        self._ev = release_ev
+
+    def readline(self):
+        if self._lines:
+            return self._lines.pop(0)
+        self._ev.wait(timeout=5.0)
+        return ""
+
+
+def _make_fake_worker_proc():
+    release_ev = threading.Event()
+    proc = mock.Mock()
+    proc.pid = 424242
+    proc.poll.side_effect = lambda: 0 if release_ev.is_set() else None
+    proc.stdin = mock.Mock()
+    proc.stdin.closed = False
+    proc.stdin.write = mock.Mock()
+    proc.stdin.flush = mock.Mock()
+    proc.stdin.close = mock.Mock()
+
+    def _finish(*_a, **_kw):
+        release_ev.set()
+
+    proc.wait.side_effect = _finish
+    proc.stdout = _FakeWorkerStdout(
+        json.dumps({
+            "event": "ready",
+            "pid": 424242,
+            "virtual_display": ":101",
+            "virtual_backend": "xvfb",
+            "size": "1920x1080",
+        }) + "\n",
+        release_ev,
+    )
+    return proc, release_ev
+
+
 class ServerCapabilitiesAndStateTests(unittest.TestCase):
     def setUp(self):
         self._orig_active = dict(relay_server.active)
         self._orig_viewer = dict(relay_server.viewer)
+        self._orig_worker = dict(relay_server.worker)
         self._orig_runs_dir = relay_server.engine.RUNS_DIR
         self._orig_presets_dir = relay_server.PRESETS_DIR
+        self._orig_last_file = relay_server.LAST_FILE
+        self._release_events = []
 
     def tearDown(self):
+        for ev in self._release_events:
+            ev.set()
         relay_server.active.clear()
         relay_server.active.update(self._orig_active)
         relay_server.viewer.clear()
         relay_server.viewer.update(self._orig_viewer)
+        relay_server.worker.clear()
+        relay_server.worker.update(self._orig_worker)
         relay_server.engine.RUNS_DIR = self._orig_runs_dir
         relay_server.PRESETS_DIR = self._orig_presets_dir
+        relay_server.LAST_FILE = self._orig_last_file
 
     def test_detect_capabilities_mocked(self):
         def fake_which(name):
@@ -114,6 +166,118 @@ class ServerCapabilitiesAndStateTests(unittest.TestCase):
                 code3, res3 = relay_server.detach_display()
                 self.assertEqual(code3, 200)
                 self.assertTrue(res3["ok"])
+
+    def test_persistent_worker_open_launch_reuse_and_close_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            relay_server.engine.RUNS_DIR = tmp_path / "runs"
+            relay_server.PRESETS_DIR = tmp_path / "presets"
+            relay_server.LAST_FILE = tmp_path / "relay_last.json"
+            relay_server.active.update({"proc": None, "dir": None})
+            relay_server._clear_worker_locked()
+
+            worker_proc, rel_ev = _make_fake_worker_proc()
+            self._release_events.append(rel_ev)
+            viewer_proc = mock.Mock()
+            viewer_proc.poll.return_value = None
+            fake_caps = {
+                "xvfb": True, "x11vnc": True, "novnc": True,
+                "vncviewer": True, "xpra": False, "live_mode": "vncviewer",
+            }
+            spawn_cmds = []
+
+            def fake_popen(cmd, **_kw):
+                spawn_cmds.append(cmd)
+                if "browser_worker.py" in " ".join(cmd):
+                    return worker_proc
+                return viewer_proc
+
+            with mock.patch.object(relay_server, "reconcile_stale_runs"), \
+                 mock.patch.object(relay_server, "list_profile_chrome_pids", return_value=[]), \
+                 mock.patch.object(relay_server, "list_relay_pids", return_value=[]), \
+                 mock.patch.object(relay_server, "has_connect_chrome", return_value=False), \
+                 mock.patch.object(relay_server, "detect_capabilities", return_value=fake_caps), \
+                 mock.patch.object(relay_server.shutil, "which", return_value="/usr/bin/Xvfb"), \
+                 mock.patch.object(relay_server, "_ensure_x11vnc", return_value=(5900, None)), \
+                 mock.patch.object(relay_server.subprocess, "Popen", side_effect=fake_popen), \
+                 mock.patch.object(relay_server.time, "sleep"):
+                code, res = relay_server.open_browser({"browser": {"browser": "launch", "virtual_display": True}})
+                self.assertEqual(code, 200)
+                self.assertTrue(res["attached_virtual"])
+                self.assertTrue(res["persistent"])
+
+                _, st = relay_server.state()
+                self.assertTrue(st["worker"]["alive"])
+                self.assertFalse(st["worker"]["busy"])
+                self.assertEqual(st["worker"]["virtual_display"], ":101")
+                self.assertTrue(st["can_close"])
+
+                # Two sequential Launch runs reuse the same browser_worker.py instance.
+                settings_body = {
+                    "settings": {
+                        "test_mode": False,
+                        "rounds_total": 1,
+                        "prompt": "Go",
+                        "positions": [
+                            {"link": "https://chatgpt.com/c/one", "timeout": 60},
+                            {"link": "https://grok.com/c/two", "timeout": 60},
+                        ],
+                        "browser": {"browser": "launch", "virtual_display": True},
+                    }
+                }
+                c1, r1 = relay_server.start(settings_body)
+                self.assertEqual(c1, 200)
+                self.assertIn("run", r1)
+
+                # Closing is blocked with 409 while the worker is busy.
+                cb_busy, _ = relay_server.close_browser()
+                self.assertEqual(cb_busy, 409)
+
+                # Mark run finished & worker idle, then start Run 2 on the same worker.
+                run1_dir = relay_server.engine.RUNS_DIR / r1["run"]
+                (run1_dir / "status.json").write_text('{"state": "finished", "browser_open": true}', encoding="utf-8")
+                relay_server.worker["busy"] = False
+
+                c2, r2 = relay_server.start(settings_body)
+                self.assertEqual(c2, 200)
+                self.assertNotEqual(r1["run"], r2["run"])
+                worker_spawns = [c for c in spawn_cmds if "browser_worker.py" in " ".join(c)]
+                self.assertEqual(len(worker_spawns), 1)
+
+                # Finish Run 2 and cleanly close the idle persistent browser.
+                run2_dir = relay_server.engine.RUNS_DIR / r2["run"]
+                (run2_dir / "status.json").write_text('{"state": "finished", "browser_open": true}', encoding="utf-8")
+                relay_server.worker["busy"] = False
+                cb_ok, res_ok = relay_server.close_browser()
+                self.assertEqual(cb_ok, 200)
+                self.assertTrue(res_ok["ok"])
+                self.assertFalse(relay_server.worker_alive())
+
+    def test_open_browser_connect_mode_keeps_9222_launch(self):
+        fake_chrome = mock.Mock()
+        fake_chrome.poll.return_value = None
+        seen = []
+
+        def fake_popen(cmd, **_kw):
+            seen.append(cmd)
+            return fake_chrome
+
+        with tempfile.TemporaryDirectory() as tmp:
+            relay_server.engine.RUNS_DIR = Path(tmp) / "runs"
+            relay_server.active.update({"proc": None, "dir": None})
+            relay_server._clear_worker_locked()
+            with mock.patch.object(relay_server, "reconcile_stale_runs"), \
+                 mock.patch.object(relay_server, "process_alive", return_value=False), \
+                 mock.patch.object(relay_server, "list_profile_chrome_pids", return_value=[]), \
+                 mock.patch.object(relay_server, "has_connect_chrome", return_value=False), \
+                 mock.patch.object(relay_server.shutil, "which", return_value="/usr/bin/google-chrome"), \
+                 mock.patch.object(relay_server.subprocess, "Popen", side_effect=fake_popen), \
+                 mock.patch.object(relay_server.time, "sleep"):
+                code, res = relay_server.open_browser({"browser": {"browser": "connect"}})
+
+        self.assertEqual(code, 200)
+        self.assertTrue(res["connect_chrome"])
+        self.assertTrue(any("--remote-debugging-port=9222" in " ".join(c) for c in seen))
 
 
 class BrowserWindowSizeTests(unittest.TestCase):

@@ -46,7 +46,7 @@ import signal
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -563,10 +563,16 @@ def slug(text):
 
 def new_run_dir(name=""):
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    folder = stamp + (f"_{slug(name)}" if slug(name) else "")
-    path = RUNS_DIR / folder
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+    base = stamp + (f"_{slug(name)}" if slug(name) else "")
+    suffix = 1
+    while True:
+        folder = base if suffix == 1 else f"{base}-{suffix}"
+        path = RUNS_DIR / folder
+        try:
+            path.mkdir(parents=True, exist_ok=False)
+            return path
+        except FileExistsError:
+            suffix += 1
 
 
 TERMINAL = {"finished", "stopped", "failed"}
@@ -798,7 +804,7 @@ def open_browser_for(s, link, r, open_first=None):
         yield context, page, False
 
 
-def run(run_dir):
+def run(run_dir, persistent_session=None):
 
     r = Run(run_dir)
     s = r.settings
@@ -833,6 +839,10 @@ def run(run_dir):
 
     result = 0
     connected = False
+    is_persistent = persistent_session is not None
+    if is_persistent:
+        r.virtual_display = persistent_session.virtual_display
+        r.virtual_backend = persistent_session.virtual_backend
     r.set_status("starting", detail="Opening browser")
 
     in_main_thread = threading.current_thread() is threading.main_thread()
@@ -841,17 +851,24 @@ def run(run_dir):
         def _on_sigterm(signum, frame):
             if r.status.get("state") in TERMINAL:
                 raise SystemExit(0)
-            sys.stdin = io.StringIO("\n")
+            if not is_persistent:
+                sys.stdin = io.StringIO("\n")
             raise EndRun("Stopped by cleanup")
         prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
 
-    try:
-        with open_browser_for(
+    browser_cm = (
+        nullcontext((persistent_session.context, None, False))
+        if is_persistent
+        else open_browser_for(
             s, links[0], r,
             open_first=lambda page: sites[keys[0]].open(page, links[0], True),
-        ) as (context, first_page, connected):
+        )
+    )
 
-            if not s["test_mode"] and not connected:
+    try:
+        with browser_cm as (context, first_page, connected):
+
+            if not s["test_mode"] and not connected and not is_persistent:
                 try:
                     if hasattr(context, "on"):
                         context.on("close", lambda *_: setattr(r, "browser_closed", True))
@@ -865,14 +882,23 @@ def run(run_dir):
                         first_page.wait_for_timeout(50)
                 r._browser_alive_check = _check_alive
 
-            pages = [first_page]
+            pages = [] if is_persistent else [first_page]
+            keep_open = is_persistent or (not s["test_mode"] and not connected)
             try:
-                if connected:
-                    r.event("browser", mode="connected")
-                for i in range(1, len(links)):
-                    page = context.new_page()
-                    pages.append(page)
-                    sites[keys[i]].open(page, links[i], True)
+                if is_persistent:
+                    r.event("browser", mode="persistent", virtual_display=persistent_session.virtual_display)
+                    pages = persistent_session.acquire_pages(links, sites, keys)
+                    def _check_persistent():
+                        if not persistent_session.is_alive(pages[0] if pages else None):
+                            r.browser_closed = True
+                    r._browser_alive_check = _check_persistent
+                else:
+                    if connected:
+                        r.event("browser", mode="connected")
+                    for i in range(1, len(links)):
+                        page = context.new_page()
+                        pages.append(page)
+                        sites[keys[i]].open(page, links[i], True)
 
                 if s["browser"]["readiness"]:
                     check_readiness(r, s, sites, keys, links, pages)
@@ -888,7 +914,7 @@ def run(run_dir):
                 )
                 r.set_status(
                     "finished",
-                    browser_open=not (s["test_mode"] or connected),
+                    browser_open=keep_open,
                     termination=outcome["termination"],
                     closing_note=outcome["closing_note"],
                     detail=outcome["detail"],
@@ -901,7 +927,7 @@ def run(run_dir):
                 r.transcript("Session closed", closing)
                 r.event("run_end", state="stopped", reason=str(e),
                         termination="user_stopped", closing_note=closing)
-                r.set_status("stopped", browser_open=not (s["test_mode"] or connected),
+                r.set_status("stopped", browser_open=keep_open,
                              termination="user_stopped", closing_note=closing,
                              detail=str(e))
                 print(f"\nRELAY STOPPED: {e}", flush=True)
@@ -914,7 +940,7 @@ def run(run_dir):
                 r.transcript("Session closed", closing)
                 r.event("run_end", state="failed", error=msg,
                         termination="failed", closing_note=closing)
-                r.set_status("failed", browser_open=not (s["test_mode"] or connected),
+                r.set_status("failed", browser_open=keep_open,
                              termination="failed", closing_note=closing,
                              detail=msg)
                 print(f"\nRELAY FAILED: {msg}", flush=True)
@@ -950,7 +976,7 @@ def run(run_dir):
             r.transcript("Session closed", closing)
             r.event("run_end", state="failed", error=msg,
                     termination="failed", closing_note=closing)
-            r.set_status("failed", browser_open=False,
+            r.set_status("failed", browser_open=is_persistent and persistent_session.is_alive(),
                          termination="failed", closing_note=closing,
                          detail=msg)
             print(f"\nRELAY FAILED: {msg}", flush=True)
@@ -959,7 +985,7 @@ def run(run_dir):
         if in_main_thread and prev_sigterm is not None:
             signal.signal(signal.SIGTERM, prev_sigterm)
 
-    if not s["test_mode"] and not connected:
+    if not is_persistent and not s["test_mode"] and not connected:
         r.set_status(
             r.status["state"], browser_open=False,
             termination=r.status.get("termination"),

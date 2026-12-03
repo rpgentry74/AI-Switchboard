@@ -16,15 +16,14 @@ CHROME_PROFILE = "Default"
 
 
 @contextmanager
-def open_browser(conversation, front=True, window_size=None):
-
+def open_persistent_context(window_size=None):
+    """Launch Chrome once via Patchright with the dedicated persistent profile."""
     launch_args = [f"--profile-directory={CHROME_PROFILE}"]
     if window_size:
         w, h = window_size
         launch_args.extend(["--window-position=0,0", f"--window-size={int(w)},{int(h)}"])
 
     with sync_playwright() as patchright:
-
         context = patchright.chromium.launch_persistent_context(
             user_data_dir=USER_DATA_DIR,
             executable_path=CHROME,
@@ -40,11 +39,7 @@ def open_browser(conversation, front=True, window_size=None):
         )
 
         try:
-            page = (
-                context.pages[0]
-                if context.pages
-                else context.new_page()
-            )
+            page = context.pages[0] if context.pages else context.new_page()
 
             if window_size:
                 w, h = window_size
@@ -59,21 +54,26 @@ def open_browser(conversation, front=True, window_size=None):
                 except Exception:
                     pass
 
-            print(f"Opening: {conversation}")
-
-            page.goto(
-                conversation,
-                wait_until="domcontentloaded",
-                timeout=60000,
-            )
-
-            if front:
-                page.bring_to_front()
-
-            yield context, page
-
+            yield context
         finally:
-            try:
-                input("\nPress Enter to close the browser...")
-            finally:
-                context.close()
+            context.close()
+
+
+@contextmanager
+def open_browser(conversation, front=True, window_size=None):
+    """Launch Chrome for a single run/CLI invocation, then wait for Enter to close."""
+    with open_persistent_context(window_size=window_size) as context:
+        page = context.pages[0] if context.pages else context.new_page()
+        print(f"Opening: {conversation}")
+        page.goto(
+            conversation,
+            wait_until="domcontentloaded",
+            timeout=60000,
+        )
+        if front:
+            page.bring_to_front()
+
+        try:
+            yield context, page
+        finally:
+            input("\nPress Enter to close the browser...")
