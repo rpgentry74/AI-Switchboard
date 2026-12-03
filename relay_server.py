@@ -440,15 +440,17 @@ def _ensure_worker_locked(use_virtual):
         "--virtual" if use_virtual else "--no-virtual",
         "--log-dir", str(engine.RUNS_DIR),
     ]
-    proc = subprocess.Popen(
-        cmd,
-        cwd=BASE_DIR,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        start_new_session=True,
-    )
+    worker_log_path = engine.RUNS_DIR / "worker.log"
+    with worker_log_path.open("a", encoding="utf-8") as worker_log:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=BASE_DIR,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=worker_log,
+            text=True,
+            start_new_session=True,
+        )
     ready_ev = threading.Event()
     startup = {}
     reader = threading.Thread(target=_worker_reader, args=(proc, ready_ev, startup), daemon=True)

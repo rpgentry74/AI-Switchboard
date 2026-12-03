@@ -760,7 +760,7 @@ class AdapterSite:
         return check_site_readiness(page, self.spec)
 
     def is_ready_for_reuse(self, page, link):
-        """Return True if an already-open tab is still on this site's host, unchallenged, with an input box."""
+        """Return True if an already-open tab is idle, unchallenged, on the right host, with an input box."""
         if hasattr(page, "is_closed") and page.is_closed():
             return False
         host = (urlparse(getattr(page, "url", "") or "").hostname or "").lower()
@@ -768,6 +768,12 @@ class AdapterSite:
             return False
         if detect_challenge(page, self.spec["key"]):
             return False
+        if self._is_thinking(page):
+            return False
+        if self.spec.get("turn_completion"):
+            snap = self._response_snapshot(page)
+            if snap.get("state") == "in_progress":
+                return False
         composer, _ = find_visible_locator(page, self.spec["input_selectors"], timeout=2.0)
         return composer is not None
 

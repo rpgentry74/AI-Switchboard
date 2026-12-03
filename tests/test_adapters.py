@@ -42,6 +42,8 @@ class _StubPage:
         turn_key="turn-1",
         state="complete",
         copy_count=1,
+        url="",
+        composer_visible=False,
     ):
         self.counts = dict(counts or {})
         self.last_turn = last_turn
@@ -50,12 +52,19 @@ class _StubPage:
         self.turn_key = turn_key
         self.state = state
         self.copy_count = copy_count
+        self.url = url
+        self.composer_visible = composer_visible
         self.variant_match = False
+
+    def is_closed(self):
+        return False
 
     def locator(self, selector):
         low = selector.lower()
         if any(k in low for k in ("stop", "streaming", "turnstatus", "loading", "progress", "busy", "thinking")):
             return _StubLocator(1 if self.thinking else 0)
+        if ":visible" in low and self.composer_visible:
+            return _StubLocator(1)
         if selector in self.counts:
             return _StubLocator(self.counts[selector])
         if self.variant_match and "variant" in selector:
@@ -238,6 +247,31 @@ class AdapterSnapshotTests(unittest.TestCase):
                     {"round": 1, "position": 0}, "First (ChatGPT)",
                 )
         self.assertEqual(got, "Ready ChatGPT reply")
+
+    def test_is_ready_for_reuse_rejects_thinking_and_in_progress_tabs(self):
+        # Claude (no turn_completion): ready when idle, rejected when thinking=True
+        claude_page = _StubPage(
+            url="https://claude.ai/chat/123",
+            thinking=False,
+            composer_visible=True,
+        )
+        self.assertTrue(self.adapter.is_ready_for_reuse(claude_page, "https://claude.ai/chat/123"))
+
+        claude_page.thinking = True
+        self.assertFalse(self.adapter.is_ready_for_reuse(claude_page, "https://claude.ai/chat/123"))
+
+        # ChatGPT (turn_completion): rejected when snapshot state == "in_progress"
+        cg_adapter = sites.AdapterSite(sites.SITE_SPECS["chatgpt"])
+        cg_page = _StubPage(
+            url="https://chatgpt.com/c/abc",
+            thinking=False,
+            state="complete",
+            composer_visible=True,
+        )
+        self.assertTrue(cg_adapter.is_ready_for_reuse(cg_page, "https://chatgpt.com/c/abc"))
+
+        cg_page.state = "in_progress"
+        self.assertFalse(cg_adapter.is_ready_for_reuse(cg_page, "https://chatgpt.com/c/abc"))
 
 
 if __name__ == "__main__":

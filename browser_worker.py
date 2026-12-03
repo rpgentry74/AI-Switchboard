@@ -99,7 +99,8 @@ class PersistentSession:
                 except Exception as err:
                     log.debug("bring_to_front failed during tab reuse: %s", err)
                 if hasattr(site, "is_ready_for_reuse") and site.is_ready_for_reuse(page, link):
-                    site_label = site.spec["label"] if hasattr(site, "spec") else key
+                    spec = getattr(site, "spec", None) or getattr(getattr(site, "primary", None), "spec", None)
+                    site_label = spec["label"] if spec else key
                     print(f"Reusing open {site_label} tab: {link}", flush=True)
                 else:
                     site.open(page, link, front=True)
@@ -130,7 +131,11 @@ def _emit(proto_out, payload):
 
 def run_worker(use_virtual=True, log_dir=None):
     """Start persistent Xvfb (if requested) + Patchright Chrome and execute queued runs."""
+    proto_in = os.fdopen(os.dup(0), "r", encoding="utf-8")
     proto_out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    orig_stdin = sys.stdin
+    devnull_in = open(os.devnull, "r", encoding="utf-8")
+    sys.stdin = devnull_in
     stop_requested = False
 
     def _on_sigterm(_signum, _frame):
@@ -169,7 +174,7 @@ def run_worker(use_virtual=True, log_dir=None):
             })
 
             while not stop_requested and not session.closed:
-                line = sys.stdin.readline()
+                line = proto_in.readline()
                 if not line:
                     break
                 line = line.strip()
@@ -221,10 +226,12 @@ def run_worker(use_virtual=True, log_dir=None):
         return 0
     finally:
         signal.signal(signal.SIGTERM, prev_sigterm)
-        try:
-            proto_out.close()
-        except Exception:
-            pass
+        sys.stdin = orig_stdin
+        for fh in (devnull_in, proto_in, proto_out):
+            try:
+                fh.close()
+            except Exception:
+                pass
 
 
 def main():

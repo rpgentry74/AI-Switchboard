@@ -185,10 +185,13 @@ class ServerCapabilitiesAndStateTests(unittest.TestCase):
                 "vncviewer": True, "xpra": False, "live_mode": "vncviewer",
             }
             spawn_cmds = []
+            worker_stderr_paths = []
 
-            def fake_popen(cmd, **_kw):
+            def fake_popen(cmd, **kw):
                 spawn_cmds.append(cmd)
                 if "browser_worker.py" in " ".join(cmd):
+                    err_fh = kw.get("stderr")
+                    worker_stderr_paths.append(getattr(err_fh, "name", None))
                     return worker_proc
                 return viewer_proc
 
@@ -252,6 +255,7 @@ class ServerCapabilitiesAndStateTests(unittest.TestCase):
                 self.assertEqual(cb_ok, 200)
                 self.assertTrue(res_ok["ok"])
                 self.assertFalse(relay_server.worker_alive())
+                self.assertEqual(worker_stderr_paths, [str(tmp_path / "runs" / "worker.log")])
 
     def test_open_browser_connect_mode_keeps_9222_launch(self):
         fake_chrome = mock.Mock()
