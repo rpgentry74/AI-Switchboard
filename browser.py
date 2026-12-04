@@ -18,10 +18,14 @@ CHROME_PROFILE = "Default"
 @contextmanager
 def open_persistent_context(window_size=None):
     """Launch Chrome once via Patchright with the dedicated persistent profile."""
-    launch_args = [f"--profile-directory={CHROME_PROFILE}"]
+    launch_args = [
+        f"--user-data-dir={USER_DATA_DIR}",
+        f"--profile-directory={CHROME_PROFILE}",
+    ]
     if window_size:
         w, h = window_size
         launch_args.extend(["--window-position=0,0", f"--window-size={int(w)},{int(h)}"])
+    launch_args.extend(["--remote-debugging-pipe", "about:blank"])
 
     with sync_playwright() as patchright:
         context = patchright.chromium.launch_persistent_context(
@@ -31,11 +35,7 @@ def open_persistent_context(window_size=None):
             headless=False,
             no_viewport=True,
             chromium_sandbox=True,
-            ignore_default_args=[
-                "--password-store=basic",
-                "--use-mock-keychain",
-                "--disable-blink-features=AutomationControlled",
-            ],
+            ignore_default_args=True,
         )
 
         try:

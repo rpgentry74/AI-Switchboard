@@ -293,7 +293,9 @@ pre.log { max-height: 420px; border-radius: 8px; border: 1px solid var(--line); 
 .ev.you { border-color: var(--sent); color: var(--sent); }
 details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 6px 10px; }
 
-.statchips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.statchips { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.statchips:empty { display: none; }
+#tab-run .banner { margin-bottom: 0; }
 .chip { border: 1px solid var(--line-control); border-radius: 8px; padding: 7px 11px; min-width: 210px; background: var(--panel); }
 .chip b { display: block; font-size: 13.5px; }
 .chip span { font-size: 12.5px; color: var(--muted); }
@@ -373,9 +375,14 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
         <button class="btn small" type="button" id="toReview">Preview</button>
         <button class="btn small primary" type="button" id="startBtn">Start relay</button>
       </div>
+      <div class="hgroup hidden" id="headerRunGroup" role="group" aria-label="Active relay controls">
+        <button class="btn small" type="button" id="pauseBtn" title="Pause at next handoff">Pause</button>
+        <button class="btn small danger" type="button" id="stopBtn" title="Stop cleanly after the current turn finishes">Stop</button>
+      </div>
       <div class="hgroup" role="group" aria-label="Browser controls">
         <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span id="openBrowserLabel">Open browser</span><span class="sr-only" id="browserRunSr"></span></button>
         <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
+        <button class="btn small danger hidden" type="button" id="closeBtn" title="Close the running Switchboard Chrome browser">Close browser</button>
       </div>
       <span class="hsep" aria-hidden="true"></span>
       <details class="menu" id="appMenu">
@@ -559,10 +566,6 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
   <section aria-label="Run status and controls">
     <div class="banner" id="banner" aria-live="polite"><b>No run yet.</b></div>
     <div class="statchips" id="chips"></div>
-    <div class="row">
-      <button class="btn" type="button" id="pauseBtn">Pause at next handoff</button>
-      <button class="btn danger" type="button" id="stopBtn">Stop at next handoff</button>
-    </div>
     <div class="row hidden" id="liveRoundsRow" style="margin-top:10px">
       <label class="tinput" for="liveRounds">Total rounds:
         <input type="number" id="liveRounds" min="1" value="1">
@@ -571,10 +574,8 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
       <button class="btn" type="button" id="addRoundBtn">+1 round</button>
       <span class="small" id="roundsLiveNote" aria-live="polite"></span>
     </div>
-    <div class="housekeeping">
+    <div class="housekeeping hidden" id="runHousekeeping">
       <span class="small note" id="runNote" aria-live="polite"></span>
-      <button class="btn small" type="button" id="closeBtn">Close browser</button>
-      <button class="btn small danger" type="button" id="cleanupBtn">Clean up instances</button>
     </div>
   </section>
 
@@ -1706,11 +1707,14 @@ function drawRun() {
   const running = live && ["starting", "running"].includes(state);
   if (typeof current.pause_requested === "boolean") pauseRequested = current.pause_requested;
   if (typeof current.stop_requested === "boolean") stopRequested = current.stop_requested;
+  $("#headerRunGroup").classList.toggle("hidden", !running);
   $("#pauseBtn").disabled = !running;
-  $("#pauseBtn").textContent = pauseRequested ? "Cancel pause" : "Pause at next handoff";
+  $("#pauseBtn").textContent = pauseRequested ? "Cancel pause" : "Pause";
+  $("#pauseBtn").title = pauseRequested ? "Cancel the pending pause" : "Pause at next handoff";
   $("#pauseBtn").setAttribute("aria-pressed", String(Boolean(running && pauseRequested)));
   $("#stopBtn").disabled = !running;
-  $("#stopBtn").textContent = stopRequested ? "Cancel stop" : "Stop at next handoff";
+  $("#stopBtn").textContent = stopRequested ? "Cancel stop" : "Stop";
+  $("#stopBtn").title = stopRequested ? "Cancel the pending stop" : "Stop cleanly after the current turn finishes";
   $("#stopBtn").setAttribute("aria-pressed", String(Boolean(running && stopRequested)));
   $("#headerLaunchGroup").classList.toggle("hidden", activeRun);
 
@@ -1784,6 +1788,7 @@ function drawRun() {
 
   const workerIdleOpen = Boolean(w.alive && !w.busy);
   const waitingClose = Boolean(current.can_close) && !activeRun && (workerIdleOpen || (Boolean(st.browser_open) && TERMINAL.includes(state)));
+  $("#closeBtn").classList.toggle("hidden", !waitingClose);
   $("#closeBtn").disabled = !waitingClose;
   const hasInstances = (inst.relays || 0) > 0 || chromeOpen || live || waitingClose;
   const browserLive = canAttach || isXvfbOnly || isLaunchActive || chromeOpen;
@@ -1791,19 +1796,20 @@ function drawRun() {
   $("#browserRunSr").textContent = (canAttach || isXvfbOnly)
     ? " (virtual display active)"
     : (browserLive ? " (dedicated Chrome running)" : "");
-  $("#cleanupBtn").disabled = !hasInstances;
   $("#headerCleanupBtn").disabled = !hasInstances;
-  $("#runNote").textContent = stopRequested && running
+  const noteText = stopRequested && running
     ? "Will stop cleanly after the current turn finishes."
     : (pauseRequested && running
       ? "Will pause before the next handoff."
       : (workerIdleOpen
-        ? `Persistent Chrome is open${vDisp ? ` (virtual display ${vDisp})` : ""}. It will be reused on your next run, or close it here.`
+        ? `Persistent Chrome is open${vDisp ? ` (virtual display ${vDisp})` : ""}. It will be reused on your next run, or close it from the header.`
         : (waitingClose
-          ? "Chrome is still open from this run. Close it here, or start a new run."
+          ? "Chrome is still open from this run. Close it from the header, or start a new run."
           : (!live && chromeOpen
             ? `Dedicated Chrome is open (${inst.chrome} process${inst.chrome === 1 ? "" : "es"}).`
             : ""))));
+  $("#runNote").textContent = noteText;
+  $("#runHousekeeping").classList.toggle("hidden", !noteText);
 
   const paused = live && state === "paused";
   $("#pausedPanel").classList.toggle("hidden", !paused);
@@ -1900,7 +1906,6 @@ async function runCleanup() {
   } catch (e) { tell(e.message); }
   poll();
 }
-$("#cleanupBtn").onclick = runCleanup;
 $("#headerCleanupBtn").onclick = () => { $("#appMenu").open = false; runCleanup(); };
 
 $("#pauseBtn").onclick = async () => { pauseRequested = !pauseRequested; await api(pauseRequested ? "/api/pause" : "/api/unpause", {}); drawRun(); };
@@ -1917,7 +1922,11 @@ $("#stopBtn").onclick = async () => {
     drawRun();
   }
 };
-$("#closeBtn").onclick = async () => { try { await api("/api/close", {}); } catch (e) { tell(e.message); } poll(); };
+$("#closeBtn").onclick = async () => {
+  const b = $("#closeBtn");
+  b.disabled = true;
+  try { await api("/api/close", {}); } catch (e) { tell(e.message); } finally { poll(); }
+};
 
 async function updateLiveRounds(payload) {
   try {

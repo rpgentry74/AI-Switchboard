@@ -307,8 +307,11 @@ class BrowserWindowSizeTests(unittest.TestCase):
                 self.assertIs(pg, page)
 
         launch_kwargs = pw.chromium.launch_persistent_context.call_args.kwargs
+        self.assertIs(launch_kwargs["ignore_default_args"], True)
+        self.assertIn(f"--user-data-dir={browser.USER_DATA_DIR}", launch_kwargs["args"])
         self.assertIn("--window-position=0,0", launch_kwargs["args"])
         self.assertIn("--window-size=1920,1080", launch_kwargs["args"])
+        self.assertIn("--remote-debugging-pipe", launch_kwargs["args"])
         cdp.send.assert_any_call(
             "Browser.setWindowBounds",
             {
@@ -344,6 +347,12 @@ class UiStaticTests(unittest.TestCase):
 
         # Static HTML ID references must exist in HTML (or be generated dynamically per position).
         html_ids = set(re.findall(r'id="([A-Za-z0-9_-]+)"', html))
+        self.assertNotIn("cleanupBtn", html_ids)
+        header_match = re.search(r"<header>(.*)</header>", html, re.S)
+        self.assertIsNotNone(header_match)
+        header_ids = set(re.findall(r'id="([A-Za-z0-9_-]+)"', header_match.group(1)))
+        for hdr_id in ("pauseBtn", "stopBtn", "closeBtn", "headerCleanupBtn"):
+            self.assertIn(hdr_id, header_ids)
         dynamic_prefixes = {
             "link", "setup", "note", "tmo", "tmoUse", "extra", "extraTag",
             "linkHelp", "setupHelp", "noteHelp", "tmoHint", "pnote", "ptmo",
