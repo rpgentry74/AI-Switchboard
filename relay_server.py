@@ -54,6 +54,7 @@ worker = {
     "proc": None,
     "busy": False,
     "use_virtual": None,
+    "use_connect": None,
     "virtual_display": None,
     "virtual_backend": None,
     "size": None,
@@ -342,6 +343,7 @@ def _clear_worker_locked():
         "proc": None,
         "busy": False,
         "use_virtual": None,
+        "use_connect": None,
         "virtual_display": None,
         "virtual_backend": None,
         "size": None,
@@ -418,26 +420,30 @@ def _worker_reader(proc, ready_ev, startup):
                 _clear_worker_and_runs_locked()
 
 
-def _ensure_worker_locked(use_virtual):
-    """Ensure the persistent Patchright worker is running with matching display mode."""
+def _ensure_worker_locked(use_virtual, use_connect=False):
+    """Ensure the persistent Chrome worker is running with matching display & connection mode."""
+    want_virtual = bool(use_virtual)
+    want_connect = bool(use_connect)
     if worker_alive():
         if worker["busy"]:
             return 409, {"error": "A relay run is currently active.", "can_cleanup": True}
-        if worker["use_virtual"] == bool(use_virtual):
+        if worker["use_virtual"] == want_virtual and worker["use_connect"] == want_connect:
             return 200, None
         _stop_worker_locked()
 
-    if list_profile_chrome_pids(include_connect=True):
-        return 409, {
-            "error": "A dedicated Chrome window is already open on browser_profiles/chrome. "
-                     "Close it (or click 'Clean up instances') before starting.",
-            "can_cleanup": True,
-        }
+    if not (want_connect and not want_virtual and has_connect_chrome()):
+        if list_profile_chrome_pids(include_connect=True):
+            return 409, {
+                "error": "A dedicated Chrome window is already open on browser_profiles/chrome. "
+                         "Close it (or click 'Clean up instances') before starting.",
+                "can_cleanup": True,
+            }
 
     engine.RUNS_DIR.mkdir(exist_ok=True)
     cmd = [
         sys.executable, "-u", str(BASE_DIR / "browser_worker.py"),
-        "--virtual" if use_virtual else "--no-virtual",
+        "--virtual" if want_virtual else "--no-virtual",
+        "--connect" if want_connect else "--no-connect",
         "--log-dir", str(engine.RUNS_DIR),
     ]
     worker_log_path = engine.RUNS_DIR / "worker.log"
@@ -468,7 +474,8 @@ def _ensure_worker_locked(use_virtual):
     worker.update({
         "proc": proc,
         "busy": False,
-        "use_virtual": bool(use_virtual),
+        "use_virtual": want_virtual,
+        "use_connect": want_connect,
         "virtual_display": info.get("virtual_display"),
         "virtual_backend": info.get("virtual_backend"),
         "size": info.get("size"),
@@ -692,7 +699,7 @@ def start(body):
         close_orphaned_finished_browsers()
         stop_viewer()
 
-        if not settings["test_mode"] and settings["browser"]["browser"] == "launch":
+        if not settings["test_mode"]:
             if list_relay_pids(include_managed_worker=False):
                 return 409, {
                     "error": "Another relay instance is still running in the background. "
@@ -701,7 +708,8 @@ def start(body):
                 }
             want_virtual = bool(settings["browser"].get("virtual_display"))
             use_virtual = want_virtual and bool(shutil.which("Xvfb"))
-            code, err = _ensure_worker_locked(use_virtual)
+            use_connect = settings["browser"]["browser"] == "connect"
+            code, err = _ensure_worker_locked(use_virtual, use_connect=use_connect)
             if code != 200:
                 return code, err
 
@@ -906,7 +914,7 @@ def open_browser(body=None):
         reconcile_stale_runs()
         d = active["dir"]
         st = read_json(d / "status.json", {}) if d else {}
-        if st.get("virtual_display") and (process_alive() or st.get("browser_open")):
+        if st.get("virtual_display") and (process_alive() or (st.get("browser_open") and not worker_alive())):
             caps = detect_capabilities()
             backend = st.get("virtual_backend")
             if ((backend == "xpra" and caps["xpra"])
@@ -921,68 +929,37 @@ def open_browser(body=None):
             }
 
         b = _requested_browser_settings(body)
-        if b["browser"] == "launch":
-            want_virtual = bool(b.get("virtual_display"))
-            use_virtual = want_virtual and bool(shutil.which("Xvfb"))
-            was_running = worker_alive()
-            code, err = _ensure_worker_locked(use_virtual)
-            if code != 200:
-                return code, err
-            if worker["virtual_display"]:
-                caps = detect_capabilities()
-                backend = worker["virtual_backend"]
-                if ((backend == "xpra" and caps["xpra"])
-                        or (backend == "xvfb" and caps["x11vnc"] and (caps["novnc"] or caps["vncviewer"]))):
-                    vcode, vres = _attach_display_locked()
-                    if vcode == 200:
-                        return 200, {**vres, "attached_virtual": True, "persistent": True}
-                    return vcode, vres
-            return 200, {
-                "ok": True,
-                "persistent": True,
-                "already_running": was_running,
-                "virtual_display": worker["virtual_display"],
-            }
-
-        chrome = shutil.which(CHROME_BIN) or (CHROME_BIN if os.path.isfile(CHROME_BIN) else None)
-        if not chrome:
-            return 500, {
-                "error": f"Chrome not found at {CHROME_BIN}. Set SWITCHBOARD_CHROME or install Google Chrome."
-            }
-        if process_alive() and not has_connect_chrome():
-            return 409, {
-                "error": "A relay run is currently active in Launch mode. "
-                         "Wait for it to finish, or use Show tab / Peek in the top bar."
-            }
-        was_running = bool(list_profile_chrome_pids(include_connect=True))
-        was_connect = has_connect_chrome()
-        Path(PROFILE_DIR).mkdir(parents=True, exist_ok=True)
-        cmd = [
-            chrome,
-            "--remote-debugging-port=9222",
-            f"--user-data-dir={PROFILE_DIR}",
-            f"--profile-directory={CHROME_PROFILE}",
-        ]
-        proc = subprocess.Popen(
-            cmd,
-            cwd=BASE_DIR,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        want_virtual = bool(b.get("virtual_display"))
+        use_virtual = want_virtual and bool(shutil.which("Xvfb"))
+        use_connect = b["browser"] == "connect"
+        was_running_same = (
+            worker_alive()
+            and worker["use_virtual"] == use_virtual
+            and worker["use_connect"] == use_connect
         )
-        time.sleep(0.25)
-        rc = proc.poll()
-        if rc is not None and rc != 0:
-            return 500, {
-                "error": f"Chrome exited immediately (code {rc}). "
-                         "Check that a desktop display is available and Chrome can start."
-            }
+        code, err = _ensure_worker_locked(use_virtual, use_connect=use_connect)
+        if code != 200:
+            return code, err
+        if worker["virtual_display"]:
+            caps = detect_capabilities()
+            backend = worker["virtual_backend"]
+            if ((backend == "xpra" and caps["xpra"])
+                    or (backend == "xvfb" and caps["x11vnc"] and (caps["novnc"] or caps["vncviewer"]))):
+                vcode, vres = _attach_display_locked()
+                if vcode == 200:
+                    return 200, {
+                        **vres,
+                        "attached_virtual": True,
+                        "persistent": True,
+                        "connect_chrome": use_connect,
+                    }
+                return vcode, vres
         return 200, {
             "ok": True,
-            "already_running": was_running,
-            "connect_chrome": True if not was_running else was_connect,
-            "profile": PROFILE_DIR,
+            "persistent": True,
+            "already_running": was_running_same,
+            "virtual_display": worker["virtual_display"],
+            "connect_chrome": use_connect,
         }
 
 
@@ -1176,6 +1153,8 @@ def state():
         "worker": {
             "alive": w_alive,
             "busy": w_busy,
+            "use_virtual": bool(worker["use_virtual"]) if w_alive else None,
+            "use_connect": bool(worker["use_connect"]) if w_alive else None,
             "virtual_display": worker["virtual_display"] if w_alive else None,
             "virtual_backend": worker["virtual_backend"] if w_alive else None,
         },

@@ -380,7 +380,7 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
         <button class="btn small danger" type="button" id="stopBtn" title="Stop cleanly after the current turn finishes">Stop</button>
       </div>
       <div class="hgroup" role="group" aria-label="Browser controls">
-        <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links"><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span id="openBrowserLabel">Open browser</span><span class="sr-only" id="browserRunSr"></span></button>
+        <button class="btn small" type="button" id="openBrowserBtn" data-open-browser title="Launch Switchboard's dedicated Chrome using your Display &amp; connection settings to browse chats or copy conversation links"><span class="dot ok hidden" data-browser-dot aria-hidden="true"></span><span id="openBrowserLabel">Open browser</span><span class="sr-only" id="browserRunSr"></span></button>
         <button class="btn small hidden" type="button" id="headerPeekBtn" title="Take a screenshot of the active tab without moving windows">Peek</button>
         <button class="btn small danger hidden" type="button" id="closeBtn" title="Close the running Switchboard Chrome browser">Close browser</button>
       </div>
@@ -684,23 +684,23 @@ details.msg summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
       <div class="help" style="margin-bottom:8px">These settings belong to this machine.</div>
       <div id="browserWarnings"></div>
 
-      <h3 class="opt-group">Display &amp; browser</h3>
+      <h3 class="opt-group">Display &amp; connection</h3>
       <div class="opt">
         <div><div class="name">Virtual display</div><div class="help">Keep Chrome off your desktop completely.</div></div>
         <div>
           <div class="opts"><label><input type="checkbox" id="b_vdisp"> Run Chrome on a virtual display (Xvfb)</label></div>
-          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Launch Chrome mode only; click the green <b>Virtual display</b> button (or <b>Peek</b>) in the top bar if a site needs you.</div>
+          <div class="help" id="vdispHelp">Runs real Chrome on an invisible X11 screen so it cannot jump workspaces or steal focus. Works with both Direct pipe and Port 9222; click the green <b>Virtual display</b> button (or <b>Peek</b>) in the top bar if a site needs you.</div>
         </div>
       </div>
 
       <div class="opt">
-        <div><div class="name">Browser</div><div class="help">Which Chrome the relay uses.</div></div>
+        <div><div class="name">Connection</div><div class="help">How Switchboard connects to Chrome.</div></div>
         <fieldset>
-          <legend class="sr-only">Browser mode</legend>
+          <legend class="sr-only">Connection mode</legend>
           <div class="opts">
-            <label><input type="radio" name="b_browser" value="launch"> Launch Chrome</label>
-            <label><input type="radio" name="b_browser" value="connect"> Connect to my open Chrome (port 9222)</label>
-            <div class="help">Connect attaches to Chrome opened via <b>Open browser</b> in the header (or the desktop shortcut) and closes only its own tabs at the end.</div>
+            <label><input type="radio" name="b_browser" value="launch"> Direct pipe (default)</label>
+            <label><input type="radio" name="b_browser" value="connect"> Port 9222 (CDP)</label>
+            <div class="help">Direct pipe launches Chrome via Patchright's stdio pipe (no port 9222). Port 9222 launches plain Chrome with <code>--remote-debugging-port=9222</code> (or attaches to an already-open desktop port-9222 Chrome when Virtual display is off) and connects over CDP. Both work with or without Virtual display.</div>
           </div>
         </fieldset>
       </div>
@@ -896,6 +896,7 @@ let lastPeekSeen = null, peekPending = false, liveViewPoppedOut = false;
 let runLabels = {}, transcriptSize = -1, transcriptRun = null;
 let liveRoundsFor = null, liveRoundsVal = null, showProblems = false, autoLogFor = null;
 let activeTab = "setup", setupNotice = "", dismissedAlertKey = null, lastDrawerKey = null;
+let serverBrowserWarnings = [];
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -1181,11 +1182,25 @@ function refreshModeBadges() {
 
   const modeBits = [];
   if (test) modeBits.push("TEST MODE (fake AI)");
-  if (b.browser === "connect") modeBits.push("Connect :9222");
+  if (b.browser === "connect") modeBits.push("Port 9222");
+  if (!b.virtual_display && CAPS.xvfb !== false) modeBits.push("Desktop");
   const mb = $("#modeBadge");
   mb.textContent = modeBits.join(" · ");
   mb.classList.toggle("hidden", !modeBits.length);
   mb.classList.toggle("test", test);
+
+  const bw = [...serverBrowserWarnings];
+  const w = current.worker || {};
+  if (w.alive) {
+    const wantVirtual = Boolean(b.virtual_display && CAPS.xvfb !== false);
+    const wantConnect = b.browser === "connect";
+    if (Boolean(w.use_virtual) !== wantVirtual || Boolean(w.use_connect) !== wantConnect) {
+      const activeDisp = w.use_virtual ? `Virtual display ${w.virtual_display || ""}`.trim() : "Desktop";
+      const activeConn = w.use_connect ? "Port 9222" : "Direct pipe";
+      bw.push(`Persistent Chrome is currently running in ${activeDisp} · ${activeConn} mode. Click Close browser in the header, Open browser, or Start relay to switch to the selected mode.`);
+    }
+  }
+  $("#browserWarnings").innerHTML = bw.map(msg => `<div class="warnbox">${esc(msg)}</div>`).join("");
 }
 
 function refreshCapabilities() {
@@ -1195,13 +1210,13 @@ function refreshCapabilities() {
     $("#b_vdisp").checked = false;
     $("#vdispHelp").textContent = "Xvfb is not installed on this machine (sudo apt install xvfb).";
   } else if (CAPS.x11vnc && CAPS.vncviewer) {
-    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size; click the green Virtual display button or Peek in the top bar when active.";
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + TigerVNC" + (CAPS.novnc ? " (+ noVNC)" : "") + ". Runs Chrome off-screen at your monitor size for both Direct pipe and Port 9222; click the green Virtual display button or Peek in the top bar when active.";
   } else if (CAPS.x11vnc && CAPS.novnc) {
-    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + noVNC (embedded in Firefox). Runs Chrome off-screen at your monitor size; clicking the green Virtual display button opens the view inside Firefox (install tigervnc-viewer to prefer a native window).";
+    $("#vdispHelp").textContent = "Detected Xvfb + x11vnc + noVNC (embedded in Firefox). Runs Chrome off-screen at your monitor size for both Direct pipe and Port 9222; clicking Virtual display opens the view inside Firefox (install tigervnc-viewer to prefer a native window).";
   } else if (CAPS.x11vnc) {
     $("#vdispHelp").textContent = "Detected Xvfb + x11vnc. Install TigerVNC (sudo apt install tigervnc-viewer) or embedded Firefox view (sudo apt install novnc websockify); Peek works now.";
   } else if (CAPS.xpra) {
-    $("#vdispHelp").textContent = "Detected Xvfb + xpra. Runs Chrome invisibly on a virtual display; click the green Virtual display button or Peek in the top bar if a site needs you.";
+    $("#vdispHelp").textContent = "Detected Xvfb + xpra. Runs Chrome invisibly on a virtual display for both Direct pipe and Port 9222; click the green Virtual display button or Peek in the top bar if a site needs you.";
   } else {
     $("#vdispHelp").textContent = "Detected Xvfb only. Install TigerVNC (sudo apt install tigervnc-viewer) or use Peek in the top bar for screenshots.";
   }
@@ -1445,7 +1460,8 @@ $("#presetDel").onclick = async () => {
 // --------------------------- preview & start --------------------------
 async function doPreview() {
   const p = await api("/api/preview", gather());
-  $("#browserWarnings").innerHTML = (p.warnings || []).map(w => `<div class="warnbox">${esc(w)}</div>`).join("");
+  serverBrowserWarnings = p.warnings || [];
+  refreshModeBadges();
   $("#preview").innerHTML =
     (p.problems.length ? `<div class="problems"><b>Fix before starting:</b><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "") +
     `<div class="banner">${esc(p.summary)}</div>` +
@@ -1563,7 +1579,7 @@ function getBrowserFlags() {
   const canXpraAttach = vAlive && vBackend === "xpra" && Boolean(CAPS.xpra);
   const canAttach = vAlive && (canVncAttach || canXpraAttach);
   const isXvfbOnly = vAlive && !canAttach;
-  const isLaunchActive = activeRun && !connectChrome && !vDisp;
+  const isLaunchActive = activeRun && !vDisp;
   const canPeek = activeRun && (state !== "running" || Boolean(st.can_show_tab));
   const canShowTab = activeRun && (state === "send_failed" || state === "read_failed" || state === "not_ready" || state === "paused" || Boolean(st.can_show_tab));
   return {st, state, live, w, inst, chromeOpen, connectChrome, activeRun, vDisp, canVncAttach, canXpraAttach, canAttach, isXvfbOnly, isLaunchActive, canPeek, canShowTab};
@@ -1751,7 +1767,7 @@ function drawRun() {
     hdrBtn.classList.toggle("live", chromeOpen);
     hdrBtn.title = chromeOpen
       ? "Dedicated Switchboard Chrome is running — click to open or focus it"
-      : "Launch the dedicated Switchboard Chrome profile (port 9222) to browse chats or copy conversation links";
+      : "Launch Switchboard's dedicated Chrome using your Display & connection settings to browse chats or copy conversation links";
     hdrPeek.classList.add("hidden");
   }
 
@@ -1797,12 +1813,14 @@ function drawRun() {
     ? " (virtual display active)"
     : (browserLive ? " (dedicated Chrome running)" : "");
   $("#headerCleanupBtn").disabled = !hasInstances;
+  const connLabel = w.use_connect ? "port 9222" : "direct pipe";
+  const dispLabel = vDisp ? `virtual display ${vDisp}` : "desktop";
   const noteText = stopRequested && running
     ? "Will stop cleanly after the current turn finishes."
     : (pauseRequested && running
       ? "Will pause before the next handoff."
       : (workerIdleOpen
-        ? `Persistent Chrome is open${vDisp ? ` (virtual display ${vDisp})` : ""}. It will be reused on your next run, or close it from the header.`
+        ? `Persistent Chrome is open (${dispLabel} · ${connLabel}). It will be reused on your next run, or close it from the header.`
         : (waitingClose
           ? "Chrome is still open from this run. Close it from the header, or start a new run."
           : (!live && chromeOpen
@@ -1810,6 +1828,7 @@ function drawRun() {
             : ""))));
   $("#runNote").textContent = noteText;
   $("#runHousekeeping").classList.toggle("hidden", !noteText);
+  refreshModeBadges();
 
   const paused = live && state === "paused";
   $("#pausedPanel").classList.toggle("hidden", !paused);
@@ -1882,11 +1901,11 @@ $$("[data-open-browser]").forEach(b => b.onclick = async () => {
       return;
     }
     const msg = r.attached_virtual
-      ? `Opened live window for virtual display ${r.display}. Close the window anytime — Chrome keeps running.`
+      ? `Opened live window for virtual display ${r.display}${r.connect_chrome ? " (port 9222)" : ""}. Close the window anytime — Chrome keeps running.`
       : (r.persistent
         ? (r.already_running
-          ? "Persistent Switchboard Chrome is already running and ready."
-          : "Started persistent Switchboard Chrome. Copy links or start a run when ready.")
+          ? `Persistent Switchboard Chrome (${r.connect_chrome ? "port 9222" : "direct pipe"}) is already running and ready.`
+          : `Started persistent Switchboard Chrome (${r.connect_chrome ? "port 9222" : "direct pipe"}). Copy links or start a run when ready.`)
         : (!r.already_running
           ? "Opened dedicated Chrome (port 9222). Copy your conversation links when ready."
           : (r.connect_chrome

@@ -224,11 +224,7 @@ def validate(settings):
 
 def warnings(settings):
     """Combinations that work but probably not the way you'd expect."""
-    b = normalize(settings)["browser"]
-    out = []
-    if b["virtual_display"] and b["browser"] == "connect":
-        out.append("Virtual display only applies to Launch Chrome mode; Connect mode attaches to your already-open Chrome.")
-    return out
+    return []
 
 
 def browser_summary(settings):
@@ -776,6 +772,28 @@ def open_browser_for(s, link, r, open_first=None):
 
     if b["browser"] == "connect":
         import browser_options as bo
+        if b.get("virtual_display") and shutil.which("Xvfb"):
+            from browser import open_persistent_context
+            with bo.virtual_display(r.dir) as vd:
+                r.virtual_display = vd["display"]
+                r.virtual_backend = vd["backend"]
+                vsize = tuple(map(int, vd["size"].split("x"))) if vd.get("size") else None
+                print(
+                    f"Using virtual display {vd['display']} ({vd['backend']}, {vd.get('size', 'default')}) over port 9222.",
+                    flush=True,
+                )
+                try:
+                    with open_persistent_context(window_size=vsize, use_cdp_port=True) as context:
+                        page = context.pages[0] if context.pages else context.new_page()
+                        if open_first is not None:
+                            open_first(page)
+                        else:
+                            page.goto(link, wait_until="domcontentloaded", timeout=60000)
+                        yield context, page, False
+                finally:
+                    r.virtual_display = None
+                    r.virtual_backend = None
+            return
         with bo.connect_or_launch(link, launch_fn,
                                   lambda what, e: r.fallback(what, e),
                                   open_first=open_first) as opened:

@@ -36,22 +36,30 @@ def canonical_conversation_url(url):
 class PersistentSession:
     """Holds one live Patchright BrowserContext and manages relay tab reuse across runs."""
 
-    def __init__(self, context, virtual_display=None, virtual_backend=None, size=None):
+    def __init__(self, context, virtual_display=None, virtual_backend=None, size=None, use_connect=False):
         self.context = context
         self.virtual_display = virtual_display
         self.virtual_backend = virtual_backend
         self.size = size
+        self.use_connect = bool(use_connect)
         self.relay_pages = []
         self.closed = False
         try:
             if hasattr(context, "on"):
                 context.on("close", lambda *_: setattr(self, "closed", True))
+            b = getattr(context, "browser", None)
+            if b is not None and hasattr(b, "on"):
+                b.on("disconnected", lambda *_: setattr(self, "closed", True))
         except Exception as err:
             log.debug("Could not attach context close listener: %s", err)
 
     def is_alive(self, page=None):
         """Return True if the browser context and optional active page are still alive."""
         if self.closed:
+            return False
+        b = getattr(self.context, "browser", None)
+        if b is not None and hasattr(b, "is_connected") and not b.is_connected():
+            self.closed = True
             return False
         if page is not None:
             try:
@@ -129,8 +137,8 @@ def _emit(proto_out, payload):
     proto_out.flush()
 
 
-def run_worker(use_virtual=True, log_dir=None):
-    """Start persistent Xvfb (if requested) + Patchright Chrome and execute queued runs."""
+def run_worker(use_virtual=True, use_connect=False, log_dir=None):
+    """Start persistent Xvfb (if requested) + Chrome (pipe or port 9222) and execute queued runs."""
     proto_in = os.fdopen(os.dup(0), "r", encoding="utf-8")
     proto_out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     orig_stdin = sys.stdin
@@ -159,18 +167,29 @@ def run_worker(use_virtual=True, log_dir=None):
                 vsize = bo.detect_screen_size()
 
             try:
-                ctx = stack.enter_context(browser.open_persistent_context(window_size=vsize))
+                ctx = stack.enter_context(browser.open_persistent_context(
+                    window_size=vsize,
+                    use_cdp_port=bool(use_connect),
+                    allow_existing_cdp=bool(use_connect and not use_virtual),
+                ))
             except Exception as err:
                 _emit(proto_out, {"event": "error", "error": f"{type(err).__name__}: {err}"})
                 return 1
 
-            session = PersistentSession(ctx, virtual_display=disp, virtual_backend=backend, size=size)
+            session = PersistentSession(
+                ctx,
+                virtual_display=disp,
+                virtual_backend=backend,
+                size=size,
+                use_connect=bool(use_connect),
+            )
             _emit(proto_out, {
                 "event": "ready",
                 "pid": os.getpid(),
                 "virtual_display": disp,
                 "virtual_backend": backend,
                 "size": size,
+                "use_connect": bool(use_connect),
             })
 
             while not stop_requested and not session.closed:
@@ -235,11 +254,12 @@ def run_worker(use_virtual=True, log_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Persistent Patchright Chrome worker")
+    parser = argparse.ArgumentParser(description="Persistent Chrome worker")
     parser.add_argument("--virtual", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--connect", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--log-dir", default=None)
     args = parser.parse_args()
-    raise SystemExit(run_worker(use_virtual=args.virtual, log_dir=args.log_dir))
+    raise SystemExit(run_worker(use_virtual=args.virtual, use_connect=args.connect, log_dir=args.log_dir))
 
 
 if __name__ == "__main__":

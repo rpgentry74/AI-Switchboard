@@ -43,7 +43,7 @@ class _FakeWorkerStdout:
         return ""
 
 
-def _make_fake_worker_proc():
+def _make_fake_worker_proc(virtual_display=":101", virtual_backend="xvfb", use_connect=False):
     release_ev = threading.Event()
     proc = mock.Mock()
     proc.pid = 424242
@@ -62,9 +62,10 @@ def _make_fake_worker_proc():
         json.dumps({
             "event": "ready",
             "pid": 424242,
-            "virtual_display": ":101",
-            "virtual_backend": "xvfb",
-            "size": "1920x1080",
+            "virtual_display": virtual_display,
+            "virtual_backend": virtual_backend,
+            "size": "1920x1080" if virtual_display else None,
+            "use_connect": use_connect,
         }) + "\n",
         release_ev,
     )
@@ -257,31 +258,85 @@ class ServerCapabilitiesAndStateTests(unittest.TestCase):
                 self.assertFalse(relay_server.worker_alive())
                 self.assertEqual(worker_stderr_paths, [str(tmp_path / "runs" / "worker.log")])
 
-    def test_open_browser_connect_mode_keeps_9222_launch(self):
-        fake_chrome = mock.Mock()
-        fake_chrome.poll.return_value = None
-        seen = []
-
-        def fake_popen(cmd, **_kw):
-            seen.append(cmd)
-            return fake_chrome
-
+    def test_open_browser_all_display_and_connection_combinations(self):
         with tempfile.TemporaryDirectory() as tmp:
             relay_server.engine.RUNS_DIR = Path(tmp) / "runs"
+            relay_server.PRESETS_DIR = Path(tmp) / "presets"
+            relay_server.LAST_FILE = Path(tmp) / "relay_last.json"
             relay_server.active.update({"proc": None, "dir": None})
             relay_server._clear_worker_locked()
+
+            worker_cmds = []
+            viewer_proc = mock.Mock()
+            viewer_proc.poll.return_value = None
+            fake_caps = {
+                "xvfb": True, "x11vnc": True, "novnc": True,
+                "vncviewer": True, "xpra": False, "live_mode": "vncviewer",
+            }
+            worker_specs = [
+                (":101", "xvfb", True),
+                (None, None, True),
+                (None, None, False),
+            ]
+
+            def fake_popen(cmd, **_kw):
+                joined = " ".join(cmd)
+                if "browser_worker.py" in joined:
+                    worker_cmds.append(cmd)
+                    vdisp, vback, uconn = worker_specs.pop(0)
+                    wp, ev = _make_fake_worker_proc(
+                        virtual_display=vdisp, virtual_backend=vback, use_connect=uconn,
+                    )
+                    self._release_events.append(ev)
+                    return wp
+                return viewer_proc
+
             with mock.patch.object(relay_server, "reconcile_stale_runs"), \
-                 mock.patch.object(relay_server, "process_alive", return_value=False), \
                  mock.patch.object(relay_server, "list_profile_chrome_pids", return_value=[]), \
                  mock.patch.object(relay_server, "has_connect_chrome", return_value=False), \
-                 mock.patch.object(relay_server.shutil, "which", return_value="/usr/bin/google-chrome"), \
+                 mock.patch.object(relay_server, "detect_capabilities", return_value=fake_caps), \
+                 mock.patch.object(relay_server.shutil, "which", return_value="/usr/bin/Xvfb"), \
+                 mock.patch.object(relay_server, "_ensure_x11vnc", return_value=(5900, None)), \
                  mock.patch.object(relay_server.subprocess, "Popen", side_effect=fake_popen), \
                  mock.patch.object(relay_server.time, "sleep"):
-                code, res = relay_server.open_browser({"browser": {"browser": "connect"}})
+                # 1. Virtual + Port 9222
+                c1, r1 = relay_server.open_browser({"browser": {"browser": "connect", "virtual_display": True}})
+                self.assertEqual(c1, 200)
+                self.assertTrue(r1["attached_virtual"])
+                self.assertTrue(r1["persistent"])
+                self.assertTrue(r1["connect_chrome"])
+                self.assertIn("--virtual", worker_cmds[0])
+                self.assertIn("--connect", worker_cmds[0])
+                _, st1 = relay_server.state()
+                self.assertTrue(st1["worker"]["use_virtual"])
+                self.assertTrue(st1["worker"]["use_connect"])
 
-        self.assertEqual(code, 200)
-        self.assertTrue(res["connect_chrome"])
-        self.assertTrue(any("--remote-debugging-port=9222" in " ".join(c) for c in seen))
+                # 2. Desktop + Port 9222 (restarts idle worker; also allowed when external connect Chrome exists)
+                with mock.patch.object(relay_server, "has_connect_chrome", return_value=True), \
+                     mock.patch.object(relay_server, "list_profile_chrome_pids", return_value=[999999]):
+                    c2, r2 = relay_server.open_browser({"browser": {"browser": "connect", "virtual_display": False}})
+                self.assertEqual(c2, 200)
+                self.assertTrue(r2["persistent"])
+                self.assertTrue(r2["connect_chrome"])
+                self.assertIsNone(r2["virtual_display"])
+                self.assertIn("--no-virtual", worker_cmds[1])
+                self.assertIn("--connect", worker_cmds[1])
+                _, st2 = relay_server.state()
+                self.assertFalse(st2["worker"]["use_virtual"])
+                self.assertTrue(st2["worker"]["use_connect"])
+
+                # 3. Desktop + Direct pipe
+                c3, r3 = relay_server.open_browser({"browser": {"browser": "launch", "virtual_display": False}})
+                self.assertEqual(c3, 200)
+                self.assertTrue(r3["persistent"])
+                self.assertFalse(r3["connect_chrome"])
+                self.assertIn("--no-virtual", worker_cmds[2])
+                self.assertIn("--no-connect", worker_cmds[2])
+                _, st3 = relay_server.state()
+                self.assertFalse(st3["worker"]["use_virtual"])
+                self.assertFalse(st3["worker"]["use_connect"])
+
+                relay_server.close_browser()
 
 
 class BrowserWindowSizeTests(unittest.TestCase):
@@ -320,6 +375,73 @@ class BrowserWindowSizeTests(unittest.TestCase):
             },
         )
         cdp.detach.assert_called_once()
+
+    def test_open_persistent_context_cdp_port_launches_and_closes(self):
+        cdp_bounds = mock.Mock()
+        cdp_bounds.send.side_effect = [{"windowId": 42}, {}]
+        cdp_close = mock.Mock()
+        page = mock.Mock()
+        context = mock.Mock()
+        context.pages = [page]
+        context.new_cdp_session.side_effect = [cdp_bounds, cdp_close]
+
+        cdp_browser = mock.Mock()
+        cdp_browser.contexts = [context]
+        pw = mock.Mock()
+        pw.chromium.connect_over_cdp.return_value = cdp_browser
+
+        chrome_proc = mock.Mock()
+        chrome_proc.poll.side_effect = [None, 0]
+        seen_cmds = []
+
+        def fake_popen(cmd, **_kw):
+            seen_cmds.append(cmd)
+            return chrome_proc
+
+        @contextmanager
+        def fake_sync_playwright():
+            yield pw
+
+        with mock.patch.object(browser, "sync_playwright", side_effect=fake_sync_playwright), \
+             mock.patch.object(browser, "_cdp_ready", side_effect=[True]), \
+             mock.patch.object(browser.subprocess, "Popen", side_effect=fake_popen):
+            with browser.open_persistent_context(window_size=(1920, 1080), use_cdp_port=True) as ctx:
+                self.assertIs(ctx, context)
+
+        self.assertEqual(len(seen_cmds), 1)
+        cmd = seen_cmds[0]
+        self.assertIn("--remote-debugging-port=9222", cmd)
+        self.assertIn(f"--user-data-dir={browser.USER_DATA_DIR}", cmd)
+        self.assertIn("--window-position=0,0", cmd)
+        self.assertIn("--window-size=1920,1080", cmd)
+        self.assertIn("about:blank", cmd)
+        self.assertNotIn("--remote-debugging-pipe", cmd)
+        pw.chromium.connect_over_cdp.assert_called_once_with(browser.DEBUG_URL, timeout=10000)
+        cdp_close.send.assert_called_once_with("Browser.close")
+        cdp_browser.close.assert_called_once()
+
+    def test_open_persistent_context_cdp_port_reuses_existing_without_closing(self):
+        page = mock.Mock()
+        context = mock.Mock()
+        context.pages = [page]
+        cdp_browser = mock.Mock()
+        cdp_browser.contexts = [context]
+        pw = mock.Mock()
+        pw.chromium.connect_over_cdp.return_value = cdp_browser
+
+        @contextmanager
+        def fake_sync_playwright():
+            yield pw
+
+        with mock.patch.object(browser, "sync_playwright", side_effect=fake_sync_playwright), \
+             mock.patch.object(browser, "_cdp_ready", return_value=True), \
+             mock.patch.object(browser.subprocess, "Popen") as popen_mock:
+            with browser.open_persistent_context(use_cdp_port=True, allow_existing_cdp=True) as ctx:
+                self.assertIs(ctx, context)
+
+        popen_mock.assert_not_called()
+        context.new_cdp_session.assert_not_called()
+        cdp_browser.close.assert_called_once()
 
 
 class UiStaticTests(unittest.TestCase):
